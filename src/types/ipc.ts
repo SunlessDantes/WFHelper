@@ -666,7 +666,12 @@ export interface IpcInvokeMap {
     return: RivenStatOption[];
   };
   searchRivenAuctions: {
-    args: [weaponName: string, positiveWfmNames: string[], negativeWfmNames: string[]];
+    args: [
+      weaponName: string,
+      positiveWfmNames: string[],
+      negativeWfmNames: string[],
+      fullCoverage?: boolean,
+    ];
     return: WfmRivenListing[];
   };
   getRivenBestAttributes: {
@@ -888,8 +893,9 @@ export interface WfmRivenListing {
   seller: string;
   sellerStatus: string | null;
   platinum: number;
-  stats: { name: string; value: number; positive: boolean }[];
+  stats: { urlName: string; name: string; value: number; positive: boolean }[];
   rerolls: number;
+  modRank?: number;
   startingPrice: number | null;
   buyoutPrice: number | null;
   isDirectSell: boolean;

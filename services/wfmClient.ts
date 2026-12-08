@@ -379,11 +379,13 @@ async function _request(
   // Prevent retries from retaining stale auth.
   headers = { ...headers };
   // Ride the earned clearance: the cookie only passes with the UA it was
-  // earned under, so both travel together on every request.
-  if (_clearanceUa) headers["User-Agent"] = _clearanceUa;
+  // earned under, so both travel together on every request unless the caller
+  // pinned a specific User-Agent (e.g. auction searches).
+  const explicitUa = !!headers["User-Agent"];
+  if (_clearanceUa && !explicitUa) headers["User-Agent"] = _clearanceUa;
   // Node https sends no User-Agent at all, which WFM now answers with 403.
   if (!headers["User-Agent"]) headers["User-Agent"] = net ? wfmChromiumUserAgent() : wfmUserAgent();
-  if (_clearanceCookie) {
+  if (_clearanceCookie && !explicitUa) {
     headers["Cookie"] = headers["Cookie"]
       ? `${headers["Cookie"]}; ${_clearanceCookie}`
       : _clearanceCookie;
@@ -810,7 +812,19 @@ async function _budgetedCoreRequest(
   path: string,
   opts: CoreRequestOptions,
 ): Promise<unknown> {
-  if (isAuctionSearchPath(path)) await waitForAuctionSearchSlot(opts.priority);
+  if (isAuctionSearchPath(path)) {
+    await waitForAuctionSearchSlot(opts.priority);
+    // WFM silently returns empty auctions for browser-like UAs (Chromium/Electron),
+    // so auction searches must identify with the named app UA and enable Crossplay.
+    opts = {
+      ...opts,
+      baseHeaders: {
+        Crossplay: "true",
+        "User-Agent": wfmUserAgent(),
+        ...opts.baseHeaders,
+      },
+    };
+  }
   return _coreRequest(baseUrl, method, path, opts);
 }
 

@@ -133,4 +133,16 @@ describe("node transport and public reads", () => {
       body: null,
     });
   });
+
+  it("pins the named app User-Agent and Crossplay on /auctions/search even with clearance UA held", async () => {
+    __test__.setClearanceForTest(
+      "cf_clearance=abc",
+      "Mozilla/5.0 Chrome/130.0.0.0 Electron/33.0.0",
+    );
+    state.scripted.push({ status: 200, body: '{"payload":{"auctions":[]}}' });
+    await request("GET", "/auctions/search?type=riven&weapon_url_name=larkspur");
+    expect(state.requests[0]["User-Agent"]).toMatch(/^WFHelper\/\S+ \(\+https:\/\//);
+    expect(state.requests[0]["Crossplay"]).toBe("true");
+    expect(state.requests[0]["Cookie"]).toBeUndefined();
+  });
 });
