@@ -1,7 +1,7 @@
 <script lang="ts">
   import CollapsibleSection from "../CollapsibleSection.svelte";
   import { nextDailyResetUtc, nextWeeklyResetUtc, parseIsoDate, timeTo } from "../../lib/format.js";
-  import { tr, type MessageKey, type Translator } from "../../lib/i18n.js";
+  import { locale, tr, type MessageKey, type Translator } from "../../lib/i18n.js";
   import { send } from "../../lib/ipc.js";
   import { clockStore } from "../../lib/timers.js";
   import { buildWikiUrl } from "../../lib/wikiUrl.js";
@@ -51,6 +51,7 @@
   import { autoTrackerState, nightwaveSeasonStanding } from "../../lib/world/dailiesAuto.js";
   import {
     codaBatch,
+    formatCalendarDay,
     TENET_MELEE_STOCK,
     trackerExpiries,
     trackerLive,
@@ -350,6 +351,17 @@
     );
   }
 
+  function onCalendarIconError(event: Event, fallback?: string): void {
+    const img = event.currentTarget as HTMLImageElement | null;
+    if (!img) return;
+    if (fallback && !img.dataset.fallbackTried) {
+      img.dataset.fallbackTried = "1";
+      img.src = fallback;
+      return;
+    }
+    img.hidden = true;
+  }
+
   function toggleDone(row: Row): void {
     if (row.auto) return;
     commit(setTrackerCount(tracker, row.id, row.periodKey, row.done ? 0 : row.target));
@@ -626,41 +638,44 @@
                 {#if row.calendar}
                   <div class="dailies-cal">
                     {#each row.calendar as day (day.day)}
-                      {@const perks = day.events.filter((event) => event.kind === "upgrade")}
                       <div class="dailies-cal-day">
                         <p class="dailies-cal-num">
-                          {$tr("dailies.calendarDay", { day: String(day.day) })}
+                          {formatCalendarDay(day.day, $locale)}
                         </p>
-                        {#each day.events as event, index (index)}
-                          {#if event.kind === "reward"}
+                        <div class="dailies-cal-rewards">
+                          {#each day.events as event, index (index)}
                             {@const entry = event.uniqueName
                               ? $itemDb[event.uniqueName]
                               : undefined}
+                            {@const iconUrl = entry?.imageUrl || event.icon}
                             {#if entry?.imageUrl}
                               {@const uniqueName = event.uniqueName ?? ""}
                               <button class="dailies-cal-chip" onclick={() => openItem(uniqueName)}>
-                                <img class="dailies-cal-icon" src={entry.imageUrl} alt="" />
+                                <img
+                                  class="dailies-cal-icon"
+                                  src={entry.imageUrl}
+                                  alt=""
+                                  onerror={(e) => onCalendarIconError(e, event.iconFallback)}
+                                />
                                 <span>{event.label}</span>
                               </button>
+                            {:else if iconUrl}
+                              <span class="dailies-cal-chip">
+                                <img
+                                  class="dailies-cal-icon"
+                                  src={iconUrl}
+                                  alt=""
+                                  onerror={(e) => onCalendarIconError(e, event.iconFallback)}
+                                />
+                                <span>{event.label}</span>
+                              </span>
                             {:else}
                               <span class="dailies-cal-chip dailies-cal-chip--plain"
                                 >{event.label}</span
                               >
                             {/if}
-                          {:else if event.kind === "challenge"}
-                            <p class="dailies-cal-line">{event.label}</p>
-                            {#if event.description}
-                              <p class="dailies-cal-desc">{event.description}</p>
-                            {/if}
-                          {/if}
-                        {/each}
-                        {#if perks.length > 0}
-                          <p class="dailies-cal-line">
-                            {$tr("dailies.calendarPerks")}: {perks
-                              .map((perk) => perk.label)
-                              .join(" · ")}
-                          </p>
-                        {/if}
+                          {/each}
+                        </div>
                       </div>
                     {/each}
                   </div>
@@ -943,41 +958,32 @@
   .dailies-cal {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.1rem 0.75rem 0.5rem 2.05rem;
+    gap: 0.45rem;
+    padding: 0.15rem 0.75rem 0.55rem 2.05rem;
   }
 
   .dailies-cal-day {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 0.2rem;
   }
 
   .dailies-cal-num {
     color: var(--text-secondary);
-    font-size: 0.64rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    margin: 0;
-    text-transform: uppercase;
-  }
-
-  .dailies-cal-line {
-    color: var(--text-secondary);
-    font-size: 0.72rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     margin: 0;
   }
 
-  .dailies-cal-desc {
-    color: var(--text-secondary);
-    font-size: 0.66rem;
-    margin: 0;
-    opacity: 0.75;
+  .dailies-cal-rewards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
   }
 
   .dailies-cal-chip {
     align-items: center;
-    align-self: flex-start;
     background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -985,7 +991,7 @@
     display: inline-flex;
     font-size: 0.72rem;
     gap: 0.4rem;
-    padding: 0.12rem 0.4rem 0.12rem 0.15rem;
+    padding: 0.12rem 0.45rem 0.12rem 0.18rem;
     text-align: left;
     transition:
       border-color 0.15s,
@@ -994,7 +1000,7 @@
 
   .dailies-cal-chip--plain {
     color: var(--text-secondary);
-    padding-left: 0.4rem;
+    padding-left: 0.45rem;
   }
 
   button.dailies-cal-chip:hover {

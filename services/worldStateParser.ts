@@ -112,7 +112,14 @@ function resolveBaroIcon(itemPath: string): string | null {
 
 type ItemLookup = Record<
   string,
-  { name?: string; era?: string; category?: string; resultType?: string }
+  {
+    name?: string;
+    era?: string;
+    category?: string;
+    resultType?: string;
+    icon?: string;
+    fusionPoints?: number;
+  }
 >;
 
 const ITEM_LOOKUP_TABLES = [
@@ -125,6 +132,9 @@ const ITEM_LOOKUP_TABLES = [
   "ExportWeapons",
   "ExportWarframes",
   "ExportSentinels",
+  "ExportFusionBundles",
+  "ExportBoosterPacks",
+  "ExportBundles",
 ] as const;
 const ITEM_LOOKUP_RETRY_MS = 60_000;
 
@@ -166,7 +176,13 @@ function resolveItemName(itemPath: string): string {
   const entry = items[itemPath];
   if (entry?.name) {
     const resolved = resolveDictValue(entry.name);
-    if (resolved) return stripDictTags(resolved);
+    if (resolved) {
+      const cleaned = stripDictTags(resolved);
+      if (typeof entry.fusionPoints === "number" && entry.fusionPoints > 0) {
+        return `${entry.fusionPoints.toLocaleString("en-US")} ${cleaned}`;
+      }
+      return cleaned;
+    }
   }
   // Recipe fallback: resolve name via resultType (e.g. MummyQuestKeyBlueprint -> "Sands of Inaros Blueprint")
   if (entry?.resultType) {
@@ -1061,11 +1077,22 @@ function activeEntry<T extends { Expiry?: WorldStateDate }>(
 
 /** Mirrors CalendarDayEvent in src/types/world.ts; services stay out of renderer types. */
 interface CalendarEvent {
-  kind: "challenge" | "reward" | "upgrade";
+  kind: "reward";
   label: string;
-  description?: string;
   uniqueName?: string;
+  icon?: string;
+  iconFallback?: string;
 }
+
+/** Friendly names for 1999 calendar packs whose dict entries are vague or internal. */
+const CALENDAR_REWARD_LABELS: Record<string, string> = {
+  "/Lotus/Types/BoosterPacks/CalendarArtifactPack": "1x Hex Arcane",
+  "/Lotus/Types/BoosterPacks/CalendarMajorArtifactPack": "2x Hex Arcanes",
+  "/Lotus/Types/BoosterPacks/CalendarRivenPack": "Veiled Riven Mod",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarKuvaBundleLarge": "6,000 Kuva",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarKuvaBundleSmall": "2,000 Kuva",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarVosforPack": "200 Vosfor",
+};
 
 /** A few calendar dict values are shouted; only this row rewrites them, since
  *  item names elsewhere are matched against the game and must stay verbatim. */
@@ -1073,28 +1100,22 @@ function calendarLabel(value: string): string {
   return /[A-Za-z]/.test(value) && value === value.toUpperCase() ? titleCase(value) : value;
 }
 
-/** One resolved calendar event, or null for a kind we cannot render. */
+/** Only calendar rewards are kept; challenges and perk upgrades are omitted. */
 function parseCalendarEvent(event: CalendarEventRaw): CalendarEvent | null {
-  if (event.challenge) {
-    const entry = getChallengeLookup()[event.challenge];
-    const count = Number(entry?.requiredCount) || undefined;
-    const name = localizedDictValue(entry?.name);
-    if (!name) return { kind: "challenge", label: prettifyPathSlug(event.challenge) };
-    // The description key is the name key with its _Name tail swapped, as with
-    // nightwave acts; without a value the objective line simply stays away.
-    const description = localizedDictValue(entry?.name?.replace(/_Name$/, "_Description"));
-    return {
-      kind: "challenge",
-      label: calendarLabel(cleanChallengeText(name, undefined, count)),
-      ...(description ? { description: cleanChallengeText(description, undefined, count) } : {}),
-    };
-  }
-  if (event.reward) {
-    const uniqueName = storeItemPath(event.reward);
-    return { kind: "reward", label: calendarLabel(resolveItemName(uniqueName)), uniqueName };
-  }
-  if (event.upgrade) return { kind: "upgrade", label: prettifyPathSlug(event.upgrade) };
-  return null;
+  if (!event.reward) return null;
+  const uniqueName = storeItemPath(event.reward);
+  const label = CALENDAR_REWARD_LABELS[uniqueName] || calendarLabel(resolveItemName(uniqueName));
+  const rawIcon = getItemLookup()[uniqueName]?.icon?.trim();
+  const icon = toBrowseMirrorUrl(rawIcon) ?? undefined;
+  const upstream = rawIcon ? (rawIcon.startsWith("http") ? rawIcon : BROWSE_WF + rawIcon) : "";
+  const iconFallback = icon && upstream && upstream !== icon ? upstream : undefined;
+  return {
+    kind: "reward",
+    label,
+    uniqueName,
+    ...(icon ? { icon } : {}),
+    ...(iconFallback ? { iconFallback } : {}),
+  };
 }
 
 /** Days with no resolvable event carry nothing worth showing, so they are dropped. */

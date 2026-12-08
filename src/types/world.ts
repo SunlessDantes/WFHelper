@@ -167,14 +167,16 @@ interface WorldWindow {
   expiry: string | null;
 }
 
-/** One resolved 1999 calendar entry; the kind decides how the tracker renders it. */
+/** One resolved 1999 calendar entry; only rewards are rendered. */
 interface CalendarDayEvent {
   kind: "challenge" | "reward" | "upgrade";
   label: string;
-  /** Challenge objective text; absent when the dict has no description value. */
-  description?: string;
   /** Reward item path, so the renderer can join the item database for an icon. */
   uniqueName?: string;
+  /** Mirrored icon URL for rewards absent from the item database (packs, boosters). */
+  icon?: string;
+  /** Upstream icon fallback if the mirror has not synced this pack icon yet. */
+  iconFallback?: string;
 }
 
 /** One dated slot of the 1999 calendar; main resolves the events for display. */
