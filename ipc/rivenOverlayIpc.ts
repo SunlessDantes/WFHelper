@@ -52,6 +52,7 @@ import {
   RIVEN_GRADING_ROLL,
   RIVEN_BEST_ATTRIBUTES,
   RIVEN_SIMILAR_LISTINGS,
+  RIVEN_SIMILAR_UNAVAILABLE,
   RIVEN_SIMILAR_AUCTIONS,
   RIVEN_WEAPON_UPDATE,
   RIVEN_RESCAN_REQUEST,
@@ -422,12 +423,23 @@ function sendWeaponEnrichment(): void {
   });
 
   const slug = rivenDataSvc.getRivenFamilySlug(_rivenWeaponName);
+  // A slow search (clearance re-solve) can settle after the session ended or another weapon was
+  // applied; its answer then belongs to a panel that is no longer showing that weapon.
+  const startedWeapon = _rivenWeaponName;
+  const startedSession = _rivenSessionToken;
   wfmRivenSearch
     .searchSimilarRivens(slug, { limit: 2000 })
-    .then((listings) => {
+    .then((result) => {
+      if (_rivenSessionToken !== startedSession || _rivenWeaponName !== startedWeapon) return;
+      // The search logs why it is unavailable; the panel only needs to say so.
+      if (result.status !== "ok") {
+        sendToRivenWindows(RIVEN_SIMILAR_UNAVAILABLE);
+        return;
+      }
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
-      const pool = wfmRivenSearch.similarListingPool(listings, SIMILAR_LISTING_COUNT);
-      if (pool.length > 0) sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
+      // An empty pool is sent too: it is the real "no listings" answer and clears an earlier notice.
+      const pool = wfmRivenSearch.similarListingPool(result.listings, SIMILAR_LISTING_COUNT);
+      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
     })
     .catch((err) => {
       log.warn("[WfmRivenSearch] search failed:", String(err));

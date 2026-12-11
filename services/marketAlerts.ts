@@ -10,6 +10,7 @@ import { rivenStatSearchParams } from "./wfmRivenSearch";
 import { getWfmSchedulerHealth } from "./wfmScheduler";
 import { dispatch } from "./notificationChannels";
 import { normalizeErrorMessage } from "../config/shared/errors";
+import { WFM_RIVEN_UNAVAILABLE } from "../config/shared/wfmUnavailable";
 import { titleFromSlug } from "../config/shared/wfm";
 import {
   SPLICED_WFM_URL_NAMES,
@@ -262,9 +263,11 @@ function noteRequest(): void {
   while (_requestTimes.length > 0 && _requestTimes[0] <= cutoff) _requestTimes.shift();
 }
 
-async function wfmGet(path: string): Promise<unknown> {
+/** The riven search with the path it answered on. WFM serves an empty auction list
+ *  on the clearance path whatever exists, so the caller must not read that as "no listings". */
+async function wfmGetTracked(path: string): Promise<wfmClient.WfmTrackedResponse> {
   noteRequest();
-  return wfmClient.request("GET", path, { priority: "background" });
+  return wfmClient.requestWithClearanceInfo("GET", path, { priority: "background" });
 }
 
 // Item order books only exist on v2 now: v1 /items/{slug}/orders answers 403 "Deprecated".
@@ -633,10 +636,26 @@ interface EvalOutcome {
   candidates: number;
 }
 
+/** A riven check WFM did not really answer. The log keeps the sentence; the player gets a code. */
+class RivenUnavailableError extends Error {}
+
+/** What the player sees for a failed check: the code when the log explains it, else the message. */
+function playerFacingError(err: unknown): string {
+  return err instanceof RivenUnavailableError ? WFM_RIVEN_UNAVAILABLE : normalizeErrorMessage(err);
+}
+
 async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<EvalOutcome> {
   if (rule.kind === "riven" && rule.riven) {
-    const raw = await wfmGet(buildRivenSearchPath(rule.riven));
-    const auctions = parseAuctionViews(raw).filter(
+    const { body: raw, viaClearance } = await wfmGetTracked(buildRivenSearchPath(rule.riven));
+    const found = parseAuctionViews(raw);
+    // Thrown, so the rule takes the existing failed-check path: no hits, no seen
+    // marks, no notification, backoff and one warn line.
+    if (found.length === 0 && viaClearance) {
+      throw new RivenUnavailableError(
+        "warframe.market sent no riven listings (empty answer on the clearance path); check skipped",
+      );
+    }
+    const auctions = found.filter(
       (a) => !isOwnListing(a.seller) && matchRivenAuction(rule.riven as RivenAlertMatch, a),
     );
     const keyed = auctions.map((a) => ({ key: seenKey(a.id, a.platinum), auction: a }));
@@ -731,14 +750,14 @@ async function runRule(rule: MarketAlertRule): Promise<void> {
     if (_stopped) return;
     const message = normalizeErrorMessage(err);
     if (!isCurrentRule(rule)) {
-      setLastError(message, rule.id);
+      setLastError(playerFacingError(err), rule.id);
       return;
     }
     const failures = (_failureCount.get(rule.id) ?? 0) + 1;
     _failureCount.set(rule.id, failures);
     const backoff = Math.min(FAILURE_BASE_MS * 2 ** (failures - 1), FAILURE_CEILING_MS);
     _nextEvalAt.set(rule.id, Date.now() + backoff);
-    setLastError(message, rule.id);
+    setLastError(playerFacingError(err), rule.id);
     log.warn(`Rule "${rule.name}" evaluation failed (backoff ${backoff / 1000}s): ${message}`);
   }
 }
@@ -928,7 +947,7 @@ export async function testFireMarketAlertRule(id: string): Promise<MarketAlertTe
     );
     return { ok: true, matches: outcome.hits.length, detail };
   } catch (err) {
-    return { ok: false, error: normalizeErrorMessage(err) };
+    return { ok: false, error: playerFacingError(err) };
   }
 }
 
