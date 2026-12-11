@@ -357,10 +357,11 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
 
   refreshPromise = (async () => {
     const previous = cache.read();
+    let regionsPending: Promise<RegionRefresh> | null = null;
     try {
       const index = await fetchIndex();
       // Never rejects, so it runs beside the item manifests without holding them up.
-      const regionsPending = refreshRegions(index, previous);
+      regionsPending = refreshRegions(index, previous);
       const bundled = bundledExports();
       const nextIndex: Record<string, string> = {};
       const nextExports: Partial<Record<OverlayKey, KeyedExport>> = {};
@@ -442,9 +443,19 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
       );
       return { changed };
     } catch (err) {
+      // A region refresh that succeeded must outlive an item or image failure.
+      const regionRefresh = regionsPending ? await regionsPending : null;
+      if (regionRefresh) liveRegions = regionRefresh.regions ?? previous?.regions ?? liveRegions;
+      if (previous && regionRefresh?.changed) {
+        cache.write({
+          ...previous,
+          regionsIndex: regionRefresh.regionsIndex,
+          regions: regionRefresh.regions,
+        });
+      }
       if (previous) {
         overlay = { exports: previous.exports, images: previous.images || null };
-        liveRegions = previous.regions ?? liveRegions;
+        if (!regionRefresh) liveRegions = previous.regions ?? liveRegions;
         log.warn("DE public export fetch failed - using cached overlay", err);
       } else {
         log.warn("DE public export fetch failed - no cache, using bundled package", err);

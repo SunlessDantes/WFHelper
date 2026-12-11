@@ -329,6 +329,60 @@ describe("publicExportSource", () => {
     expect(service.getLiveRegions()).toEqual({});
   });
 
+  it("keeps a region refresh that succeeded when the image manifest fails", async () => {
+    const failImages = () =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.includes("ExportManifest.json")) throw new Error("image outage");
+          return fetchMock(url);
+        }),
+      );
+    failImages();
+
+    const service = await importService();
+    const { changed } = await service.refreshOverlayFromDE();
+
+    expect(changed).toBe(false);
+    expect(service.getLiveRegions().TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+  });
+
+  it("persists regions onto a cache that predates them when items fail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("ExportRegions_en.json")) throw new Error("region outage");
+        return fetchMock(url);
+      }),
+    );
+    const first = await importService();
+    await first.refreshOverlayFromDE();
+    const before = JSON.parse(fs.readFileSync(cachePath, "utf8")) as { regions?: unknown };
+    expect(before.regions).toBeUndefined();
+    // Drop the images so the second refresh has to download the (failing) image manifest.
+    delete (before as { images?: unknown; imagesIndex?: unknown }).images;
+    delete (before as { images?: unknown; imagesIndex?: unknown }).imagesIndex;
+    fs.writeFileSync(cachePath, JSON.stringify(before));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("ExportManifest.json")) throw new Error("image outage");
+        return fetchMock(url);
+      }),
+    );
+    const second = await importService();
+    await second.refreshOverlayFromDE();
+
+    expect(second.getLiveRegions().TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+    const after = JSON.parse(fs.readFileSync(cachePath, "utf8")) as {
+      regions?: Record<string, unknown>;
+      exports?: Record<string, unknown>;
+    };
+    expect(after.regions?.TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+    expect(after.exports?.ExportWarframes).toBeDefined();
+  });
+
   it("gives up on a stalled download and can refresh again afterwards", async () => {
     vi.useFakeTimers();
     try {
