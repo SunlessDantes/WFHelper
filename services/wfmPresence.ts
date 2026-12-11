@@ -20,7 +20,13 @@ export interface WfmPresenceState {
   autoActive: boolean;
   /** True while an away rule (idle PC, or Warframe closed) is holding invisible. */
   awayActive: boolean;
+  /** Why the last automatic push (Auto In Game, away rules) failed; null once one lands.
+   * Manual picks never set it - their failure is thrown back to the caller instead. */
+  pushError: string | null;
 }
+
+/** Outcome of a push. `reason` is null when there is no session to push with. */
+type PushResult = { ok: true } | { ok: false; reason: string | null } | { superseded: true };
 
 /** Which rule currently owns the account status; null means the user does. */
 type PresenceOverride = "auto" | "away" | null;
@@ -41,6 +47,13 @@ let _idleSeconds = 0;
 let _idleAway = false;
 // A manual pick disarms the away rules; the next idle or game edge re-arms them.
 let _awayArmed = true;
+// Bumped by every manual pick. A push still waiting in the queue when a newer pick
+// happens is dropped unsent. One already on the wire cannot be recalled; the pick's
+// own push is queued behind it, so the pick is the last status WFM receives.
+let _pickEpoch = 0;
+// Pushes run one at a time (each uses its own WebSocket), in request order.
+let _pushChain: Promise<unknown> = Promise.resolve();
+let _pushError: string | null = null;
 let _onChange: ((state: WfmPresenceState) => void) | null = null;
 
 // Neither override push expires, so both survive an app quit. The record
@@ -102,6 +115,7 @@ export function getState(): WfmPresenceState {
     expiresAt: _expiresAt,
     autoActive: _override === "auto",
     awayActive: _override === "away",
+    pushError: _pushError,
   };
 }
 
@@ -152,18 +166,37 @@ function _durationFor(status: WfmStatus, auto: boolean): number | null {
   return _holdMinutes * 60;
 }
 
-/** Send a status to WFM and record it as the one we want the account to hold. */
-async function _push(status: WfmStatus, auto = false): Promise<boolean> {
-  if (!wfmSession.getToken()) return false;
+/** Send a status to WFM and record it as the one we want the account to hold.
+ * Pushes are serialized: this one is sent only after every earlier push settled.
+ * If a manual pick happened after it was requested, it is dropped unsent and
+ * resolves `{ superseded: true }`. A push already on the wire when a pick lands
+ * still completes; the server's acknowledgement is recorded, and the pick's push
+ * follows it. The override and retry bookkeeping is skipped for a superseded push,
+ * whether it succeeded or failed. */
+function _push(status: WfmStatus, auto = false): Promise<PushResult> {
+  const epoch = _pickEpoch;
+  const run = _pushChain.then(() => _sendPush(status, auto, epoch));
+  // The chain must survive a rejected push.
+  _pushChain = run.catch(() => undefined);
+  return run;
+}
+
+async function _sendPush(status: WfmStatus, auto: boolean, epoch: number): Promise<PushResult> {
+  if (epoch !== _pickEpoch) return { superseded: true };
+  if (!wfmSession.getToken()) return { ok: false, reason: null };
   try {
     const result = await wfmSession.setStatus(status, _durationFor(status, auto));
     _status = status;
+    _pushError = null;
     _trackDeadline(result.statusUntil);
     _emit();
-    return true;
+    if (epoch !== _pickEpoch) return { superseded: true };
+    return { ok: true };
   } catch (err) {
-    log.warn(`[WFMPresence] Failed to set status ${status}:`, normalizeErrorMessage(err));
-    return false;
+    if (epoch !== _pickEpoch) return { superseded: true };
+    const reason = normalizeErrorMessage(err);
+    log.warn(`[WFMPresence] Failed to set status ${status}:`, reason);
+    return { ok: false, reason };
   }
 }
 
@@ -217,22 +250,27 @@ async function _applyOverride(): Promise<void> {
   _override = null;
   log.info(`[WFMPresence] ${previous} status ended - restoring status to ${restore}`);
   const restored = await _push(restore);
-  if (restored) _preOverrideStatus = null;
+  if ("ok" in restored && restored.ok) _preOverrideStatus = null;
   _settlePush(restored, previous);
 }
 
 /** A failed push keeps the old override and retries on its own: the game and
  *  idle polls only call in on an edge, so nothing else would try again. */
-function _settlePush(pushed: boolean, previous: PresenceOverride): void {
-  if (!pushed) {
+function _settlePush(pushed: PushResult, previous: PresenceOverride): void {
+  // A manual pick took over mid-push: it owns the override and the retry now.
+  if ("superseded" in pushed) return;
+  if (!pushed.ok) {
     _override = previous;
+    _pushError = pushed.reason ?? NOT_LOGGED_IN;
     _schedulePushRetry();
+    _emit();
     return;
   }
   _clearPushRetry();
   writeOverride();
 }
 
+const NOT_LOGGED_IN = "Not logged in to Warframe.market.";
 const PUSH_RETRY_MS = 60_000;
 let _pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -349,9 +387,22 @@ export async function setManualStatus(status: WfmStatus): Promise<void> {
   _override = null;
   _preOverrideStatus = null;
   _awayArmed = false;
+  // Without these, a retry queued by a failed automatic push would fire later and
+  // replace this pick. Bumping the epoch drops automatic pushes still queued; one
+  // already on the wire finishes first, and this pick's push is sent after it.
+  _pickEpoch += 1;
+  _clearPushRetry();
+  // The failure it described is no longer retried: the pick took over.
+  _pushError = null;
   if (hadOverride) writeOverride();
-  const applied = await _push(status);
-  if (!applied) throw new Error("Not logged in to Warframe.market.");
+  const result = await _push(status);
+  if ("superseded" in result) return; // A newer pick owns the outcome.
+  if (!result.ok) {
+    // The override is gone either way; tell the renderer so it stops claiming it.
+    _emit();
+    if (result.reason === null) throw new Error(NOT_LOGGED_IN);
+    throw new Error(`Couldn't update your warframe.market status: ${result.reason}`);
+  }
 }
 
 /** Warframe started or stopped. Edge-triggered by the main-process status poll. */
@@ -378,6 +429,8 @@ export function reset(): void {
   _clearHold();
   _clearPushRetry();
   _status = null;
+  _pushError = null;
+  _pickEpoch += 1;
   _override = null;
   _preOverrideStatus = null;
   _idleSeconds = 0;
