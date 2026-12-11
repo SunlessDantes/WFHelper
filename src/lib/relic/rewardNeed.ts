@@ -2,6 +2,7 @@ import {
   componentUniqueNameAliases,
   ownedComponentCount,
 } from "../../../config/shared/componentNames.js";
+import { isConsumableRelicReward } from "../../../config/shared/relicRewardKinds.js";
 import { consumersOf, partConsumerIndex } from "../inventory/partConsumers.js";
 import { recipeCopiesFor, type SafetyContext } from "../inventory/safetyRules.js";
 import type { MasteryStatus } from "../../types/inventory.js";
@@ -28,8 +29,12 @@ function heldOrMastered(uniqueName: string, ctx: RewardNeedContext): boolean {
 
 /** A part is needed while the builds above it, at any depth, claim more copies
  *  than the account holds; anything else is needed until held or mastered.
- *  Mastered gear the player sold stays unneeded. */
+ *  Mastered gear the player sold stays unneeded. "Needed" means gear not yet built or
+ *  mastered, or a part a build still claims; consumables and resources (Forma
+ *  Blueprint, Kuva, Riven Sliver, ...) are never collection targets, so they are never
+ *  needed even when none is held and no tracked build claims them. */
 export function isRewardNeeded(reward: RelicReward, ctx: RewardNeedContext): boolean {
+  if (isConsumableRelicReward(reward)) return false;
   if (ctx.ownedByName(reward)) return false;
 
   const uniqueName = ctx.uniqueNameOf(reward);
