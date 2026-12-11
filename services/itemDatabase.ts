@@ -13,6 +13,7 @@ import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
+import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
 import * as publicExportSource from "./publicExportSource";
@@ -183,6 +184,7 @@ interface ItemEntry extends MarketAcquisition {
   category: string;
   imageUrl: string | null;
   browseWfUrl?: string | null;
+  deTexture?: string;
   isPrime: boolean;
   masteryReq: number;
   masterable?: boolean;
@@ -436,7 +438,8 @@ function loadWfcdItems(): number {
         masteryReq: item.masteryReq || 0,
         masterable: typeof item.masterable === "boolean" ? item.masterable : undefined,
         tradable: normalizeOptionalBoolean(item.tradable),
-        vaulted: item.vaulted || false,
+        // The Normal relic popup reads this flag, so relics follow the planner's rule.
+        vaulted: item.category === "Relics" ? isRelicVaulted(item) : item.vaulted || false,
         exalted: item.exalted || false,
         ...(item.tags?.includes("Incarnon") ? { incarnon: true as const } : {}),
         components: item.components || [],
@@ -689,6 +692,16 @@ function resolveAllImages(): void {
     noImageCategories.set(category, (noImageCategories.get(category) || 0) + 1);
     if (noImageSamples.length < IMAGE_LOG_SAMPLE_LIMIT) {
       noImageSamples.push(`${item.name || fallbackNameFromUniqueName(uniqueName)} (${category})`);
+    }
+  }
+
+  // The mirror copies browse.wf, and both lag DE on fresh textures (Citrine Prime's
+  // art 404s on each at launch). DE's own CDN serves the manifest's hashed path.
+  const images = publicExportSource.getOverlay()?.images;
+  if (images) {
+    for (const [uniqueName, item] of Object.entries(itemsByUniqueName)) {
+      const texture = images[uniqueName];
+      if (item.imageUrl && texture?.startsWith("/Lotus/")) item.deTexture = texture;
     }
   }
 
@@ -1115,6 +1128,7 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
       ...(item.nameIsFallback ? { nameIsFallback: true as const } : {}),
       category: item.category,
       imageUrl: item.imageUrl,
+      ...(item.deTexture ? { deTexture: item.deTexture } : {}),
       ...(hasCardArt(item.imageUrl) ? { cardArt: true } : {}),
       isPrime: item.isPrime,
       tradable: typeof item.tradable === "boolean" ? item.tradable : undefined,
