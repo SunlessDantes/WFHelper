@@ -12,12 +12,16 @@ export function arbiHostCount(run: ArbiRunRecord, value: number): string {
   return isClientRun(run) ? ARBI_HOST_ONLY_PLACEHOLDER : value.toLocaleString();
 }
 
-type ArbiKpiKey = "drones" | "enemies" | "kpd" | "duration" | "interval" | "vpm";
+type ArbiKpiKey = "drones" | "enemies" | "kpd" | "duration" | "interval" | "vpm" | "vitus";
 
 /** Summary tiles for the run detail, in display order. A client run keeps only
- * what its own log measured, so it gets no tile that would read as zero. */
+ * what its own log measured, so it gets no tile that would read as zero; the Vitus the
+ * player typed in is theirs and adds a total and, with a duration, a rate. */
 export function arbiKpiKeys(run: ArbiRunRecord): ArbiKpiKey[] {
-  if (isClientRun(run)) return ["duration"];
+  if (isClientRun(run)) {
+    if (run.vitusActual === null) return ["duration"];
+    return run.durationSec > 0 ? ["duration", "vitus", "vpm"] : ["duration", "vitus"];
+  }
   return run.stats
     ? ["drones", "enemies", "kpd", "duration", "interval", "vpm"]
     : ["drones", "enemies", "duration"];
@@ -31,11 +35,15 @@ export function arbiDetailSections(run: ArbiRunRecord): {
   confidence: boolean;
   /** The note explaining why the host-only blocks are missing. */
   clientNotice: boolean;
+  /** The panel where the player records the Vitus the run earned. A client run has
+   * no model to compare it with, but its total still feeds the list, the filter and Compare. */
+  vitusEntry: boolean;
 } {
   const client = isClientRun(run);
   return {
     charts: !client && run.stats !== null,
     confidence: !client,
     clientNotice: client,
+    vitusEntry: client || run.stats !== null,
   };
 }

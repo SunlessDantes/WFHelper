@@ -264,4 +264,15 @@ describe("client runs", () => {
     expect(arbiClientRunsLeftOut(runs, reference, "node")).toBe(1);
     expect(arbiClientRunsLeftOut([reference], reference, "node")).toBe(0);
   });
+
+  it("does not count a duplicate or truncated client run as left out", () => {
+    const reference = makeRun({ id: "ref" });
+    const runs = [
+      reference,
+      client({ id: "kept" }),
+      client({ id: "copy", duplicateOf: "kept" }),
+      client({ id: "cut", endReason: "log-truncated" }),
+    ];
+    expect(arbiClientRunsLeftOut(runs, reference, "filtered")).toBe(1);
+  });
 });

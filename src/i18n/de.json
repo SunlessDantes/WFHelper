@@ -226,6 +226,8 @@
   "arbi.noStats": "Nur Verteidigungs- und Abfang-Arbitrations bekommen ein volles Dashboard. Das Roh-Log dieses Runs ist trotzdem gespeichert.",
   "arbi.vitus.title": "Erwartete Vitus-Wahrscheinlichkeit",
   "arbi.vitus.desc": "Angenommen: 100% Aufsammelrate, alle Buffs und Retriever-Mod aktiv.",
+  "arbi.vitus.clientTitle": "Verdientes Vitus",
+  "arbi.vitus.clientDesc": "Gib das Vitus ein, das du in diesem Run verdient hast. Es fließt in Vitus pro Minute, die Run-Liste und den Vergleich ein.",
   "arbi.vitus.actual": "Vitus tatsächlich:",
   "arbi.vitus.total": "Vitus gesamt",
   "arbi.vitus.luckLevel": "Glücksstufe",

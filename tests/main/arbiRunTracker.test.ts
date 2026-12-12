@@ -320,6 +320,36 @@ describe("arbiRunTracker", () => {
     expect(run.rotations).toBe(6);
   });
 
+  it("does not keep a client run open with movement in a hub after the mission", async () => {
+    vi.useFakeTimers();
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+    const lines = fixtureLines();
+    // Up to the last reward, then the player walks the relay with no end marker logged.
+    const cut = lines
+      .map((line) => line.includes("Endless mission reward given"))
+      .lastIndexOf(true);
+    for (const line of lines.slice(0, cut + 1)) tracker.processArbiLine(line, "file");
+    tracker.processArbiLine(
+      "1240.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Hub/RelayHub",
+      "file",
+    );
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(60_000);
+      tracker.processArbiLine(
+        `${1250 + i}.000 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false`,
+        "file",
+      );
+    }
+    vi.useRealTimers();
+    const outcome = await Promise.race([
+      saved,
+      new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
+    ]);
+    expect(outcome).not.toBe("still open");
+    expect((outcome as ArbiRunRecord).endReason).toBe("inactivity");
+  });
+
   it("drops a run under two rotations and says why", async () => {
     const tracker = await freshTracker();
     const onRunSaved = vi.fn();

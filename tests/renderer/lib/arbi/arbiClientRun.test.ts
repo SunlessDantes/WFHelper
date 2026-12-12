@@ -76,6 +76,13 @@ describe("arbiKpiKeys", () => {
     expect(arbiKpiKeys(clientRun())).toEqual(["duration"]);
   });
 
+  it("adds the entered Vitus and its rate to a client run once it is set", () => {
+    const run = { ...clientRun(), vitusActual: 480 };
+    expect(arbiKpiKeys(run)).toEqual(["duration", "vitus", "vpm"]);
+    // No duration, no rate to show.
+    expect(arbiKpiKeys({ ...run, durationSec: 0 })).toEqual(["duration", "vitus"]);
+  });
+
   it("keeps the full strip for a host run, and the short one without stats", () => {
     expect(arbiKpiKeys(makeRun())).toEqual([
       "drones",
@@ -96,7 +103,18 @@ describe("arbiDetailSections", () => {
       charts: false,
       confidence: false,
       clientNotice: true,
+      vitusEntry: true,
     });
+  });
+
+  it("lets a client run record its Vitus although it has no stats", () => {
+    const run = clientRun();
+    expect(run.stats).toBeNull();
+    expect(arbiDetailSections(run).vitusEntry).toBe(true);
+  });
+
+  it("offers no Vitus entry on a host run that has no stats to read it against", () => {
+    expect(arbiDetailSections(makeRun({ stats: null })).vitusEntry).toBe(false);
   });
 
   it("shows everything for a host run with stats and no client note", () => {
@@ -104,11 +122,13 @@ describe("arbiDetailSections", () => {
       charts: true,
       confidence: true,
       clientNotice: false,
+      vitusEntry: true,
     });
     expect(arbiDetailSections(makeRun({ stats: null }))).toEqual({
       charts: false,
       confidence: true,
       clientNotice: false,
+      vitusEntry: false,
     });
   });
 });
@@ -118,6 +138,9 @@ describe("client run wording", () => {
   const KEYS = [
     "arbi.client.badge",
     "arbi.client.explain",
+    "arbi.col.vitus",
+    "arbi.vitus.clientTitle",
+    "arbi.vitus.clientDesc",
     "arbi.compare.clientExcluded",
     "arbi.skipped.title",
     "arbi.skipped.message",

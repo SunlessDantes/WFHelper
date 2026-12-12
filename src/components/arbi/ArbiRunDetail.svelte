@@ -88,6 +88,21 @@
           value: formatDuration(run.durationSec),
           subtext: `${run.rotations} rot.`,
         });
+      } else if (key === "vitus") {
+        items.push({
+          key,
+          label: $tr("arbi.col.vitus"),
+          value: (run.vitusActual ?? 0).toLocaleString(),
+          tone: "success",
+        });
+      } else if (key === "vpm" && !stats) {
+        // A client run has no modelled rate, only the one from the Vitus the player entered.
+        items.push({
+          key,
+          label: $tr("arbi.kpi.vitusPerMin"),
+          value: vitusPerMin ?? "–",
+          tone: vitusPerMin ? "success" : "default",
+        });
       } else if (stats) {
         if (key === "kpd") {
           items.push({
@@ -461,6 +476,9 @@
           {$tr("arbi.client.explain")}
         </p>
       </ThemedPanel>
+      {#if sections.vitusEntry}
+        <ArbiVitusPanel {run} />
+      {/if}
     {:else}
       <ThemedPanel className="p-5">
         <p class="m-0 text-sm text-text-muted">{$tr("arbi.noStats")}</p>

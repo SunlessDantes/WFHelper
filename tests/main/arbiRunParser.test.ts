@@ -707,6 +707,8 @@ describe("window saturation", () => {
   it("scores one rotation window per reward and drops paused segments", () => {
     const result = runParser([
       missionLine(80, "Arbitration: Casta Defense (Ceres)"),
+      // The host logs enemy spawns from the first wave, well before any reward.
+      droneLine(90),
       waveLine(100, 1),
       tickLine(100, 20),
       tickLine(110, 20),
@@ -829,6 +831,127 @@ describe("a run joined as a client", () => {
       clientRewardLine(400),
     ]);
     expect(defense?.rotations).toBe(0);
+  });
+
+  describe("when the host leaves and this player takes over", () => {
+    const migratedLines = (): string[] => [
+      missionLine(100, "Kappa (Sedna) - Arbitration"),
+      mtLine(110, "MT_ARTIFACT"),
+      // Three rounds as a client, then the host drops and spawn lines start.
+      clientRewardLine(300),
+      clientRewardLine(500),
+      clientRewardLine(700),
+      droneLine(720),
+      enemyLine(721, "GrineerLancer", 5),
+      stateLine(730, "ARTIFACT_ROUND"),
+      droneLine(750),
+      stateLine(900, "ARTIFACT_ROUND_DONE"),
+      stateLine(910, "ARTIFACT_ROUND"),
+      droneLine(950),
+      stateLine(1100, "ARTIFACT_ROUND_DONE"),
+      eomLine(1200),
+    ];
+
+    it("keeps the run a client run instead of mixing two windows", () => {
+      const run = runParser(migratedLines());
+      // Every round, before and after the takeover.
+      expect(run?.rotations).toBe(5);
+      expect(run?.hostTelemetry).toBe(false);
+      expect(run?.stats).toBeNull();
+      expect(run?.drones).toBe(0);
+      expect(run?.totalEnemies).toBe(0);
+      // Mission start to the end marker, not from the first round after the takeover.
+      expect(run?.runEndSec).toBe(1200);
+      expect(run?.durationSec).toBe(1200 - 110);
+    });
+
+    it("measures a defense run that migrated from the mission start too", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        mtLine(105, "MT_DEFENSE"),
+        rewardLine(400),
+        rewardLine(700),
+        droneLine(720),
+        waveLine(725, 1),
+        rewardLine(1000),
+        eomLine(1100),
+      ]);
+      expect(run?.rotations).toBe(3);
+      expect(run?.hostTelemetry).toBe(false);
+      expect(run?.stats).toBeNull();
+      expect(run?.durationSec).toBe(1100 - 105);
+    });
+
+    it.each([
+      ["mot-survival", { rotations: 1, drones: 7, enemies: 7, stats: false }],
+      ["oestrus-abort", { rotations: 0, drones: 0, enemies: 0, stats: false }],
+      ["rhea-interception", { rotations: 1, drones: 5, enemies: 5, stats: true }],
+      ["stoefler-defense", { rotations: 2, drones: 3, enemies: 8, stats: true }],
+    ])("reads the real host log %s as before", (name, expected) => {
+      const parser = createArbiParser();
+      const file = path.join(__dirname, "..", "fixtures", "arbi", `${name}-ee.log`);
+      for (const line of fs.readFileSync(file, "utf-8").split(/\r?\n/)) parser.feedLine(line);
+      const run = parser.finalize();
+      expect(run?.hostTelemetry).toBe(true);
+      expect(run?.rotations).toBe(expected.rotations);
+      expect(run?.drones).toBe(expected.drones);
+      expect(run?.totalEnemies).toBe(expected.enemies);
+      expect(run?.stats !== null).toBe(expected.stats);
+    });
+
+    it("leaves a run the player hosted from the start untouched", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        mtLine(105, "MT_DEFENSE"),
+        droneLine(110),
+        waveLine(112, 1),
+        rewardLine(400),
+        droneLine(420),
+        rewardLine(700),
+        eomLine(800),
+      ]);
+      expect(run?.hostTelemetry).toBe(true);
+      expect(run?.rotations).toBe(2);
+      expect(run?.drones).toBe(2);
+      expect(run?.stats).not.toBeNull();
+      expect(run?.stats?.preciseStartSec).toBe(112);
+    });
+  });
+
+  it("stops counting movement once the player has left for the orbiter or a hub", () => {
+    const connected = (ts: number, level: string) =>
+      `${ts.toFixed(3)} Sys [Info]: ===[ Game successfully connected to: ${level} ]===`;
+    const mission = "/Lotus/Levels/Proc/Grineer/GrineerGalleonDisruption/abc+0.lp";
+    const parser = createArbiParser();
+    parser.feedLine(missionLine(100, "Kappa (Sedna) - Arbitration"));
+    parser.feedLine(mtLine(110, "MT_ARTIFACT"));
+    // The mission's own load comes after its start marker and must not read as leaving.
+    parser.feedLine(connected(115, mission));
+    parser.feedLine(moveLine(120));
+    expect(parser.activityCount()).toBe(1);
+
+    parser.feedLine(
+      `${(1200).toFixed(3)} Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Hub/RelayHub`,
+    );
+    const before = parser.activityCount();
+    parser.feedLine(connected(1210, "/Lotus/Levels/Hub/RelayHub.lp"));
+    parser.feedLine(moveLine(1220));
+    parser.feedLine(
+      `${(1221).toFixed(3)} Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false`,
+    );
+    expect(parser.activityCount()).toBe(before);
+  });
+
+  it("keeps counting movement after a reconnect to another mission level", () => {
+    const connected = (ts: number, level: string) =>
+      `${ts.toFixed(3)} Sys [Info]: ===[ Game successfully connected to: ${level} ]===`;
+    const parser = createArbiParser();
+    parser.feedLine(missionLine(100, "Kappa (Sedna) - Arbitration"));
+    parser.feedLine(mtLine(110, "MT_ARTIFACT"));
+    parser.feedLine(connected(115, "/Lotus/Levels/Proc/Grineer/GrineerGalleonDisruption/a.lp"));
+    parser.feedLine(connected(400, "/Lotus/Levels/Proc/Grineer/GrineerGalleonDisruption/b.lp"));
+    parser.feedLine(moveLine(410));
+    expect(parser.activityCount()).toBe(1);
   });
 
   it("leaves the host's end of run alone for movement lines", () => {

@@ -222,6 +222,8 @@
   "arbi.noStats": "只有防御和拦截仲裁才有完整的数据面板。这次对局的原始日志仍会保存。",
   "arbi.vitus.title": "生息精华期望概率",
   "arbi.vitus.desc": "假设拾取率为 100%、开启全部增益，并装备了 寻回者 Mod。",
+  "arbi.vitus.clientTitle": "获得的生息精华",
+  "arbi.vitus.clientDesc": "输入本次运行获得的生息精华数量，它会用于计算每分钟生息精华，并显示在运行列表和对比中。",
   "arbi.vitus.actual": "实际生息精华：",
   "arbi.vitus.total": "生息精华总量",
   "arbi.vitus.luckLevel": "幸运等级",

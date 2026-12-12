@@ -174,7 +174,10 @@ export function arbiClientRunsLeftOut(
   reference: ArbiRunRecord | null,
   scope: ArbiAverageScope,
 ): number {
-  return inScope(runs, reference, scope).filter(isClientRun).length;
+  // A duplicate or truncated client run is already out of every pool for its own reason.
+  return inScope(runs, reference, scope).filter(
+    (run) => isClientRun(run) && !isIncompleteRun(run) && run.duplicateOf === undefined,
+  ).length;
 }
 
 interface ArbiCompareCell {

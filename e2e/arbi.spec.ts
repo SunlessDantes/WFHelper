@@ -213,6 +213,8 @@ describeArbi("Arbitration schedule + post-run overlay", () => {
     await expect(page.locator("#content [data-arbi-client-notice]")).toContainText(
       "Joined as a client",
     );
+    // The player can still record the Vitus the run earned.
+    await expect(page.locator("#content #arbi-actual-vitus")).toBeVisible();
     // No drone or enemy block, and no claim that the counts come from the log.
     await expect(page.locator("#content [data-arbi-confidence]")).toHaveCount(0);
     await expect(page.locator("#content [data-arbi-timeline]")).toHaveCount(0);
