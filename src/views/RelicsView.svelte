@@ -793,7 +793,7 @@
       {:else if groups.length === 0}
         <div class="empty-state"><p>{$tr("relics.empty")}</p></div>
       {:else}
-        <!-- In the grid, not the collapsible filters, so the key stays beside the icons. -->
+        <!-- Top of the relic list, not the collapsible filters, so collapsing them never hides the key. -->
         {#if $inventoryData}
           <RelicRewardLegend />
         {/if}

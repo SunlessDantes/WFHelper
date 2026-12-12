@@ -181,7 +181,7 @@ test("the relic planner keys its reward marks, and the key matches the icons", a
       "Needed or resource",
     ]);
     await expect(legend.locator("[data-reward-legend-mark]")).toHaveCount(3);
-    // In the grid section, which cannot collapse, so it never leaves the icons it explains.
+    // Top of the grid section, which cannot collapse or hide, unlike the filters.
     expect(
       await legend.evaluate((node) =>
         node.closest("[data-layout-section]")?.getAttribute("data-layout-section"),
