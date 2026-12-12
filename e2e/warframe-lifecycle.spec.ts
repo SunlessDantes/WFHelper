@@ -147,7 +147,8 @@ test("Warframe lifecycle stays opt-in and closes only after an observed game exi
     // Restart starts one through the same path as enabling.
     const watcherStatus = page.locator("[data-warframe-watcher-status]");
     await expect(watcherStatus).toHaveAttribute("data-running", "false", { timeout: 20_000 });
-    await expect(watcherStatus).toHaveText("Watcher not running");
+    // The line reads "Checking" through the 35 s settle window a fresh mount starts.
+    await expect(watcherStatus).toHaveText("Watcher not running", { timeout: 45_000 });
     await page.locator("[data-warframe-watcher-restart]").click();
     await expect.poll(async () => (await state()).watcherSpawns).toBe(2);
     fs.writeFileSync(
