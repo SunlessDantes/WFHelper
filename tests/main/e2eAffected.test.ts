@@ -402,6 +402,20 @@ describe("e2e-affected spec selection", () => {
     };
     expect(() => selectSpecs(["config/shared/ipcChannels.ts"], SPECS, failing)).toThrow(/EACCES/);
   });
+
+  it("runs everything once 40 specs match, not at 39", () => {
+    const marketSpecs = (n: number) =>
+      Array.from(
+        { length: n },
+        (_, i) => `e2e/market-x${String.fromCharCode(97 + (i % 26))}${i}.spec.ts`,
+      );
+    const specsWith = (n: number) => ["e2e/smoke.spec.ts", ...marketSpecs(n)];
+    const empty = (file: string) => (file.startsWith("e2e/") ? "" : undefined);
+    const below = selectSpecs(["services/marketAlerts.ts"], specsWith(38), empty);
+    expect(below.mode).toBe("some");
+    expect(below.specs).toHaveLength(39);
+    expect(selectSpecs(["services/marketAlerts.ts"], specsWith(39), empty).mode).toBe("full");
+  });
 });
 
 describe("e2e-affected push diff base", () => {
