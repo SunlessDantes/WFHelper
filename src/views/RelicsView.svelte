@@ -785,9 +785,6 @@
           </div>
         </div>
       </div>
-      {#if $inventoryData}
-        <RelicRewardLegend />
-      {/if}
     {:else if sectionId === "relics.grid"}
       {#if loading}
         <div class="empty-state"><p>{$tr("relics.loading")}</p></div>
@@ -796,6 +793,10 @@
       {:else if groups.length === 0}
         <div class="empty-state"><p>{$tr("relics.empty")}</p></div>
       {:else}
+        <!-- In the grid, not the collapsible filters, so the key stays beside the icons. -->
+        {#if $inventoryData}
+          <RelicRewardLegend />
+        {/if}
         <div
           class="grid gap-[var(--relic-grid-gap)] grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))]"
         >

@@ -1256,7 +1256,7 @@
   "relics.rewardLegend.held": "已拥有",
   "relics.rewardLegend.heldTitle": "你的库存中有这个奖励",
   "relics.rewardLegend.label": "奖励图标说明",
-  "relics.rewardLegend.needed": "仍需要",
+  "relics.rewardLegend.needed": "需要或资源",
   "relics.rewardLegend.neededTitle": "尚未拥有，或是赤毒之类的资源",
   "relics.rewardLegend.notNeeded": "不需要",
   "relics.rewardLegend.notNeededTitle": "所属物品已拥有、正在制造或已精通",

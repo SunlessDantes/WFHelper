@@ -5,7 +5,7 @@
 </script>
 
 <ul
-  class="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 pb-1 pt-1.5 text-xs text-text-muted"
+  class="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 pb-2 text-xs text-text-muted"
   aria-label={$tr("relics.rewardLegend.label")}
   data-tour="relic-reward-legend"
   data-relic-reward-legend
@@ -17,7 +17,9 @@
       data-reward-legend-mark={entry.mark ?? "needed"}
     >
       <RewardMarkSwatch mark={entry.mark} size="key" />
-      <span>{$tr(entry.labelKey)}</span>
+      <span data-reward-legend-label>{$tr(entry.labelKey)}</span>
+      <!-- The title is hover-only; this gives keyboard and screen-reader users the reason. -->
+      <span class="sr-only">: {$tr(entry.titleKey)}</span>
     </li>
   {/each}
 </ul>

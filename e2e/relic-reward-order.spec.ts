@@ -175,15 +175,21 @@ test("the relic planner keys its reward marks, and the key matches the icons", a
 
     await expect(legend).toBeVisible();
     await expect(legend).toHaveAttribute("aria-label", "Reward icon key");
-    await expect(legend.locator("li")).toHaveText(["Owned", "Not needed", "Still needed"]);
+    await expect(legend.locator("[data-reward-legend-label]")).toHaveText([
+      "Owned",
+      "Not needed",
+      "Needed or resource",
+    ]);
     await expect(legend.locator("[data-reward-legend-mark]")).toHaveCount(3);
-    // Sticky with the filters, so it stays on screen while the list scrolls.
+    // In the grid section, which cannot collapse, so it never leaves the icons it explains.
     expect(
-      await legend.evaluate((node) => {
-        const pinned = node.closest(".view-sticky-filters");
-        return pinned ? getComputedStyle(pinned).position : null;
-      }),
-    ).toBe("sticky");
+      await legend.evaluate((node) =>
+        node.closest("[data-layout-section]")?.getAttribute("data-layout-section"),
+      ),
+    ).toBe("relics.grid");
+    await expect(legend.locator(".sr-only").first()).toHaveText(
+      ": You have this reward in your inventory",
+    );
 
     // The swatches are the same component as the icons, so they must paint alike.
     const paint = (locator: ReturnType<Page["locator"]>) =>
