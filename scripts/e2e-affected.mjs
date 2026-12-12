@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Runs only the Playwright specs a change can affect, so pre-push skips the full
-// suite; CI still runs every spec. --list prints the plan, --base <ref> sets the diff
-// base, args after -- go to Playwright, E2E_FULL=1 runs everything, and
-// E2E_PUSH_REFS (pre-push stdin) limits the diff to the pushed commits.
+// Runs only the Playwright specs a change can affect; CI still runs every spec on
+// branch pushes. --list prints the plan, --base <ref> sets the diff base, args after
+// -- go to Playwright, E2E_FULL=1 runs everything. E2E_PUSH_REFS (pre-push stdin) and
+// E2E_PUSH_REMOTE (its $1) limit the diff to the pushed commits.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,9 +19,26 @@ export const BASELINE_SPECS = ["e2e/smoke.spec.ts"];
 // Specs for paths no spec is named after. startup-fallback loads the built main
 // process at runtime, so no import points at it.
 export const PATH_SPECS = [
-  [/^src\/i18n\//, "e2e/lang-check.spec.ts"],
-  [/^main\.ts$/, "e2e/startup-fallback.spec.ts"],
-  [/^src\/(views\/StatsView\.svelte|components\/stats\/)/, "e2e/tracking-performance.spec.ts"],
+  [
+    /^src\/i18n\//,
+    ["e2e/lang-check.spec.ts", "e2e/overlay-lang.spec.ts", "e2e/overlay-lang-windows.spec.ts"],
+  ],
+  [/^main\.ts$/, ["e2e/startup-fallback.spec.ts"]],
+  [/^src\/(views\/StatsView\.svelte|components\/stats\/)/, ["e2e/tracking-performance.spec.ts"]],
+  [
+    /^src\/modals\/OrderModal\.svelte$/,
+    ["e2e/order-variants.spec.ts", "e2e/order-edit-details.spec.ts"],
+  ],
+  [
+    /^renderer\/trade-notification\./,
+    [
+      "e2e/overlay-placement-dialog.spec.ts",
+      "e2e/overlay-customization.spec.ts",
+      "e2e/overlay-lang-windows.spec.ts",
+    ],
+  ],
+  // docs-links asserts these pages exist.
+  [/^docs\/features\//, ["e2e/docs-links.spec.ts"]],
 ];
 
 // Screenshot comparisons of the whole UI; any markup or style change can move them.
@@ -44,8 +61,9 @@ const FULL_SUITE_PATTERNS = [
   /^scripts\/(bundle-preloads\.js|hidden-desktop\.mjs|e2e-affected\.mjs)$/,
 ];
 
-// Paths that ship in the app, plus test fixtures a spec may read. Anything else
-// (docs, unit tests, the Worker, CI, other scripts) cannot change what e2e sees.
+// Paths that ship in the app, plus test fixtures and feature docs a spec may read.
+// Anything else (other docs, unit tests, the Worker, CI, other scripts) cannot
+// change what e2e sees.
 const APP_PATTERNS = [
   /^src\//,
   /^renderer\//,
@@ -57,8 +75,12 @@ const APP_PATTERNS = [
   /^native\//,
   /^e2e\//,
   /^tests\/fixtures\//,
+  /^docs\/features\//,
   /^[^/]+\.(ts|mjs|json|yaml)$/,
 ];
+
+// Shortest file stem worth searching spec sources for; shorter ones match too much.
+const MIN_MENTION_STEM = 6;
 
 // If this many specs match, the selection saves little; run them all.
 const FULL_SUITE_THRESHOLD = 40;
@@ -169,6 +191,8 @@ export function importClosure(spec, readFile) {
 const SNAPSHOT_RE = /^e2e\/([^/]+\.spec\.ts)-snapshots\//;
 const isTestFile = (file) => file.startsWith(`${E2E_DIR}/`) || file.startsWith(FIXTURES_DIR);
 const isLoose = (file) => isTestFile(file) && !/\.spec\.ts$/.test(file);
+const isDoc = (file) => file.startsWith("docs/");
+const fileStem = (file) => posix.basename(file).replace(/\.[^.]*$/, "");
 
 /**
  * Decides which specs to run for a set of changed files.
@@ -213,7 +237,7 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
       continue;
     }
     const pathRule = PATH_SPECS.find(
-      ([re, target]) => target === spec && appFiles.some((file) => re.test(file)),
+      ([re, targets]) => targets.includes(spec) && appFiles.some((file) => re.test(file)),
     );
     if (pathRule) {
       const files = appFiles.filter((candidate) => pathRule[0].test(candidate));
@@ -223,13 +247,24 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
     }
     const keywords = specKeywords(spec);
     for (const file of appFiles) {
-      if (isTestFile(file)) continue;
+      if (isTestFile(file) || isDoc(file)) continue;
       const words = pathWords(file);
       const hit = keywords.find((word) => words.has(word));
       if (hit) {
         covered.add(file);
         add(spec, `"${hit}" matches ${file}`);
       }
+    }
+  }
+
+  // Specs also reach modules by name at runtime (load("./ipc/x.js"), callMain("x")).
+  for (const file of appFiles.filter((candidate) => !isDoc(candidate))) {
+    const name = fileStem(file);
+    if (name.length < MIN_MENTION_STEM) continue;
+    for (const spec of specs) {
+      if (spec === file || !(readFile(spec) ?? "").includes(name)) continue;
+      covered.add(file);
+      add(spec, `mentions ${name}`);
     }
   }
 
@@ -304,15 +339,33 @@ function nearestMainBase(head) {
   return best;
 }
 
+/** Merge base of a pushed commit and the destination remote's default branch, if known. */
+function destinationMergeBase(remote, localSha) {
+  for (const name of ["HEAD", "main", "master"]) {
+    const ref = `refs/remotes/${remote}/${name}`;
+    if (tryGit("rev-parse", "--verify", "--quiet", `${ref}^{commit}`) === undefined) continue;
+    const mergeBase = tryGit("merge-base", localSha, ref);
+    if (mergeBase) return mergeBase;
+  }
+  return undefined;
+}
+
 /**
- * Where to diff a pushed ref from. An existing remote ref diffs against the remote tip
- * itself, so a rollback or force-push still shows the files it changed.
+ * Where to diff a pushed ref from: the remote tip, or for a new branch the destination's
+ * default branch only. A tag push runs everything.
  */
-export function pushDiffBase({ localSha, remoteSha, remoteKnown, nearestMergeBase }) {
+export function pushDiffBase({
+  localSha,
+  remoteSha,
+  remoteRef = "",
+  remoteKnown,
+  destinationMergeBase,
+}) {
+  if (remoteRef.startsWith("refs/tags/")) return { full: "tag push" };
   if (ZERO_SHA.test(remoteSha)) {
-    return nearestMergeBase
-      ? { from: nearestMergeBase }
-      : { full: `no main branch found for new branch at ${localSha.slice(0, 8)}` };
+    return destinationMergeBase
+      ? { from: destinationMergeBase }
+      : { full: `no destination main branch found for new ref at ${localSha.slice(0, 8)}` };
   }
   return remoteKnown
     ? { from: remoteSha }
@@ -320,7 +373,7 @@ export function pushDiffBase({ localSha, remoteSha, remoteKnown, nearestMergeBas
 }
 
 /** Changed files and a description of the range they came from. */
-function changedFiles({ base, pushRefs }) {
+function changedFiles({ base, pushRefs, pushRemote }) {
   const files = new Set();
   const ranges = [];
   const addDiff = (...args) => {
@@ -339,13 +392,17 @@ function changedFiles({ base, pushRefs }) {
     addDiff(mergeBase);
     ranges.push(`${base} (merge base ${mergeBase.slice(0, 8)}) to the working tree`);
   } else if (pushes.length > 0) {
+    if (!pushRemote) {
+      return { files: undefined, ranges: ["pushed refs with no E2E_PUSH_REMOTE set"] };
+    }
     for (const [, localSha, remoteRef, remoteSha] of pushes) {
       const isNew = ZERO_SHA.test(remoteSha);
       const base = pushDiffBase({
         localSha,
         remoteSha,
+        remoteRef,
         remoteKnown: !isNew && tryGit("cat-file", "-e", `${remoteSha}^{commit}`) !== undefined,
-        nearestMergeBase: isNew ? nearestMainBase(localSha)?.mergeBase : undefined,
+        destinationMergeBase: isNew ? destinationMergeBase(pushRemote, localSha) : undefined,
       });
       if (base.full) return { files: undefined, ranges: [`${remoteRef}: ${base.full}`] };
       addDiff(base.from, localSha);
@@ -389,7 +446,11 @@ function main() {
   if (process.env.E2E_FULL === "1") {
     plan = { mode: "full", specs, reasons: ["E2E_FULL=1"] };
   } else {
-    const { files, ranges } = changedFiles({ base, pushRefs: process.env.E2E_PUSH_REFS });
+    const { files, ranges } = changedFiles({
+      base,
+      pushRefs: process.env.E2E_PUSH_REFS,
+      pushRemote: process.env.E2E_PUSH_REMOTE,
+    });
     console.log(`e2e-affected: diffing ${ranges.join("; ")}`);
     plan = { mode: "full", specs, reasons: [`${ranges.join("; ")}, so running everything`] };
     if (files) {

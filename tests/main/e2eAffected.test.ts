@@ -30,10 +30,11 @@ const {
   pushDiffBase: (push: {
     localSha: string;
     remoteSha: string;
+    remoteRef?: string;
     remoteKnown: boolean;
-    nearestMergeBase: string | undefined;
+    destinationMergeBase: string | undefined;
   }) => PushBase;
-  PATH_SPECS: [RegExp, string][];
+  PATH_SPECS: [RegExp, string[]][];
   BASELINE_SPECS: string[];
   VISUAL_SPECS: string[];
 };
@@ -50,6 +51,13 @@ const SPECS = [
   "e2e/tracking-performance.spec.ts",
   "e2e/bulk-sell-filters.spec.ts",
   "e2e/profit-taker.spec.ts",
+  "e2e/order-variants.spec.ts",
+  "e2e/order-edit-details.spec.ts",
+  "e2e/overlay-lang.spec.ts",
+  "e2e/overlay-lang-windows.spec.ts",
+  "e2e/overlay-placement-dialog.spec.ts",
+  "e2e/overlay-customization.spec.ts",
+  "e2e/docs-links.spec.ts",
 ];
 
 const FILES: Record<string, string> = {
@@ -62,6 +70,9 @@ const FILES: Record<string, string> = {
   "e2e/bulk-sell-filters.spec.ts":
     'entryPoint: path.resolve("e2e/scenarios/bulk-sell-catalog.cjs")',
   "e2e/profit-taker.spec.ts": 'fs.readFileSync("tests/fixtures/pt/host-single-run.log", "utf8")',
+  "e2e/overlay-placement-dialog.spec.ts": 'load("./ipc/tradeNotificationIpc.js").show();',
+  "e2e/overlay-customization.spec.ts": 'callMain("tradeNotificationIpc", "show");',
+  "e2e/overlay-lang-windows.spec.ts": 'callMain("tradeNotificationIpc", "lang");',
 };
 const read = (file: string) =>
   file in FILES ? FILES[file] : SPECS.includes(file) ? "" : undefined;
@@ -120,6 +131,70 @@ describe("e2e-affected spec selection", () => {
     expect(plan.reasons.some((reason) => reason.startsWith("no spec named after"))).toBe(false);
   });
 
+  it("sends a translation file to the overlay language specs too", () => {
+    const plan = selectSpecs(["src/i18n/de.json"], SPECS, read);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining([
+        "e2e/lang-check.spec.ts",
+        "e2e/overlay-lang.spec.ts",
+        "e2e/overlay-lang-windows.spec.ts",
+      ]),
+    );
+  });
+
+  it("sends the order modal to both order specs", () => {
+    const plan = selectSpecs(["src/modals/OrderModal.svelte"], SPECS, read);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining(["e2e/order-variants.spec.ts", "e2e/order-edit-details.spec.ts"]),
+    );
+  });
+
+  it("selects specs that mention a changed file by name, not import", () => {
+    const plan = selectSpecs(["ipc/tradeNotificationIpc.ts"], SPECS, read);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining([
+        "e2e/overlay-placement-dialog.spec.ts",
+        "e2e/overlay-customization.spec.ts",
+        "e2e/overlay-lang-windows.spec.ts",
+      ]),
+    );
+    expect(plan.reasons.some((reason) => reason.endsWith("mentions tradeNotificationIpc"))).toBe(
+      true,
+    );
+    expect(plan.reasons.some((reason) => reason.startsWith("no spec named after"))).toBe(false);
+  });
+
+  it("does not search spec sources for short file stems", () => {
+    const mentionsEverything = (file: string) => (SPECS.includes(file) ? "app main" : undefined);
+    const plan = selectSpecs(["services/app.ts", "ipc/main.ts"], SPECS, mentionsEverything);
+    expect(plan.specs).toEqual(["e2e/smoke.spec.ts"]);
+  });
+
+  it("sends trade notification renderer files to the overlay specs", () => {
+    const plan = selectSpecs(["renderer/trade-notification.html"], SPECS, () => undefined);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining([
+        "e2e/overlay-placement-dialog.spec.ts",
+        "e2e/overlay-customization.spec.ts",
+        "e2e/overlay-lang-windows.spec.ts",
+      ]),
+    );
+  });
+
+  it("sends feature docs, including a rename, to the docs link check", () => {
+    const plan = selectSpecs(
+      ["docs/features/inventory.md", "docs/features/inventory-list.md"],
+      SPECS,
+      read,
+    );
+    expect(plan.mode).toBe("some");
+    expect(plan.specs).toEqual(["e2e/smoke.spec.ts", "e2e/docs-links.spec.ts"]);
+  });
+
+  it("still ignores other docs", () => {
+    expect(selectSpecs(["docs/README.md"], SPECS, read).mode).toBe("none");
+  });
+
   it("names the changed files no spec covers", () => {
     const plan = selectSpecs(["services/regionNames.ts"], SPECS, read);
     expect(plan.specs).toEqual(["e2e/smoke.spec.ts"]);
@@ -166,7 +241,7 @@ describe("e2e-affected spec selection", () => {
   it("can select every real spec by keyword, path rule, baseline or visual rule", () => {
     const e2eDir = path.resolve(__dirname, "../../e2e");
     const targets = new Set([
-      ...PATH_SPECS.map(([, spec]) => spec),
+      ...PATH_SPECS.flatMap(([, targets]) => targets),
       ...BASELINE_SPECS,
       ...VISUAL_SPECS,
     ]);
@@ -230,40 +305,57 @@ describe("e2e-affected spec selection", () => {
 describe("e2e-affected push diff base", () => {
   const localSha = "a".repeat(40);
   const remoteSha = "b".repeat(40);
-  const nearestMergeBase = "c".repeat(40);
+  const destinationMergeBase = "c".repeat(40);
+  const zeroSha = "0".repeat(40);
 
   it("diffs an existing remote ref from its tip, whatever the history shape", () => {
     // Fast-forward, rollback and divergent pushes all use the remote tip.
-    expect(pushDiffBase({ localSha, remoteSha, remoteKnown: true, nearestMergeBase })).toEqual({
+    expect(pushDiffBase({ localSha, remoteSha, remoteKnown: true, destinationMergeBase })).toEqual({
       from: remoteSha,
     });
     expect(
-      pushDiffBase({ localSha, remoteSha, remoteKnown: true, nearestMergeBase: undefined }),
+      pushDiffBase({ localSha, remoteSha, remoteKnown: true, destinationMergeBase: undefined }),
     ).toEqual({ from: remoteSha });
   });
 
   it("runs everything when the remote tip is not in this clone", () => {
-    const base = pushDiffBase({ localSha, remoteSha, remoteKnown: false, nearestMergeBase });
+    const base = pushDiffBase({ localSha, remoteSha, remoteKnown: false, destinationMergeBase });
     expect(base).toHaveProperty("full");
   });
 
-  it("diffs a new branch from the nearest main merge base", () => {
+  it("diffs a new branch from the destination's merge base", () => {
     const base = pushDiffBase({
       localSha,
-      remoteSha: "0".repeat(40),
+      remoteSha: zeroSha,
+      remoteRef: "refs/heads/feature",
       remoteKnown: false,
-      nearestMergeBase,
+      destinationMergeBase,
     });
-    expect(base).toEqual({ from: nearestMergeBase });
+    expect(base).toEqual({ from: destinationMergeBase });
   });
 
-  it("runs everything for a new branch with no main branch to compare to", () => {
+  it("runs everything for a new branch with no destination main to compare to", () => {
     const base = pushDiffBase({
       localSha,
-      remoteSha: "0".repeat(40),
+      remoteSha: zeroSha,
+      remoteRef: "refs/heads/feature",
       remoteKnown: false,
-      nearestMergeBase: undefined,
+      destinationMergeBase: undefined,
     });
     expect(base).toHaveProperty("full");
+  });
+
+  it("runs everything for tag pushes, new or moved", () => {
+    for (const sha of [zeroSha, remoteSha]) {
+      expect(
+        pushDiffBase({
+          localSha,
+          remoteSha: sha,
+          remoteRef: "refs/tags/v1.2.3",
+          remoteKnown: true,
+          destinationMergeBase,
+        }),
+      ).toEqual({ full: "tag push" });
+    }
   });
 });
