@@ -65,14 +65,26 @@ describe("watcher status line", () => {
     expect(getStatus).toHaveBeenCalledTimes(3);
   });
 
-  it("gives up after about eleven seconds and settles on not running", async () => {
+  it("gives up after about 35 seconds and settles on not running", async () => {
     const watcher = controller();
     getStatus.mockResolvedValue({ running: false });
     const settled = watcher.settle();
-    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.advanceTimersByTimeAsync(35_000);
     await settled;
     expect(get(watcher.view)).toMatchObject({ running: false, busy: false });
-    expect(getStatus).toHaveBeenCalledTimes(6);
+    expect(getStatus).toHaveBeenCalledTimes(11);
+  });
+
+  it("keeps checking through a takeover that needs 30 seconds", async () => {
+    const watcher = controller();
+    getStatus.mockResolvedValue({ running: false });
+    const settled = watcher.settle();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(get(watcher.view)).toMatchObject({ running: false, busy: true });
+    getStatus.mockResolvedValue({ running: true });
+    await vi.advanceTimersByTimeAsync(4000);
+    await settled;
+    expect(get(watcher.view)).toMatchObject({ running: true, busy: false });
   });
 
   it("restarts through the main process and waits for the watcher to answer", async () => {

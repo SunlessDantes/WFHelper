@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it } from "vitest";
 const windowsTest = process.platform === "win32" ? it : it.skip;
 const watcher = path.resolve("scripts/warframe-watcher.ps1");
 
-const APP_PID_SCENES = new Set(["alive-app", "unreadable-app", "reused-pid"]);
+// "closed-app" has a recorded app pid whose process is gone.
+const APP_PID_SCENES = new Set(["alive-app", "unreadable-app", "reused-pid", "closed-app"]);
 
 const POWERSHELL = path.join(
   process.env.SystemRoot || "C:\\Windows",
@@ -132,7 +133,11 @@ function runWatcher(scene: string, options: RunOptions = {}): WatcherRun {
       executable: scene === "bad-executable-path" ? path.join(dir, "bad|name.exe") : executable,
       arguments: ["--warframe-auto-launch"],
       appPid: APP_PID_SCENES.has(scene) ? 1234 : 0,
-      exitGraceMs: scene === "second-game" ? 5 : scene === "bad-grace" ? 0 : 10_000,
+      exitGraceMs: ["second-game", "running-at-start-then-new"].includes(scene)
+        ? 5
+        : scene === "bad-grace"
+          ? 0
+          : 10_000,
     };
     if (!scene.startsWith("missing-executable")) {
       fs.writeFileSync(executable, "Never executed: Start-Process is a fixture function.");
@@ -189,18 +194,26 @@ $script:queries = 0
 $script:timeout = $null
 $script:launches = @()
 $script:heartbeats = @()
+$script:listings = 0
+# The game is first listed after the watcher's first look, unless the scene has it running from the start.
+$gameAtStart = $fixture.scene -in 'running-at-start', 'running-at-start-then-new', 'closed-app'
 function Get-Process {
     [CmdletBinding()] param([int]$Id)
     if ($Id -eq $PID) { return [pscustomobject]@{ SessionId = 1 } }
     if ($Id -eq 1234) {
         if ($fixture.scene -eq 'unreadable-app') { throw 'unreadable fixture process' }
+        if ($fixture.scene -eq 'closed-app') { Write-Error 'no such process' -Category ObjectNotFound }
         $file = if ($fixture.scene -eq 'reused-pid') { 'C:\unrelated.exe' } else { $fixture.executable }
         return [pscustomobject]@{ SessionId = 1; Path = $file }
     }
-    if ($fixture.scene -eq 'second-game' -and $script:steps -ge 1 -and $script:steps -le 2) { return @() }
+    $script:listings++
+    if ($script:listings -le 1 -and -not $gameAtStart) { return @() }
+    if ($fixture.scene -in 'second-game', 'running-at-start-then-new' -and $script:steps -ge 1 -and $script:steps -le 2) { return @() }
+    if ($fixture.scene -eq 'game-starts-later' -and $script:steps -lt 2) { return @() }
     $session = if ($fixture.scene -eq 'other-session') { 2 } else { 1 }
     $gameId = 600
     $started = [datetime]::new(2026, 9, 24, 12, 0, 0)
+    if ($fixture.scene -eq 'running-at-start-then-new' -and $script:steps -ge 3) { $gameId = 601 }
     if ($fixture.scene -in 'applet-only', 'applet-exited' -or ($fixture.scene -in 'applet-then-game', 'reused-applet-pid' -and $script:steps -lt 2)) {
         $gameId = 500
     } elseif ($fixture.scene -eq 'reused-applet-pid') {
@@ -247,7 +260,13 @@ function Start-Sleep {
     if ([IO.File]::Exists($fixture.heartbeatPath)) { $script:heartbeats += [IO.File]::ReadAllText($fixture.heartbeatPath) }
     if ($fixture.scene -eq 'second-game') { [Threading.Thread]::Sleep(10) }
     if ($fixture.scene -eq 'missing-executable' -and $script:steps -eq 2) { [IO.File]::WriteAllText($fixture.executable, 'back') }
-    if ($fixture.scene -eq 'heartbeat-refresh' -and $script:steps -eq 2) { $script:lastHeartbeat = [DateTime]::UtcNow.AddSeconds(-31) }
+    if ($fixture.scene -eq 'heartbeat-refresh' -and $script:steps -eq 2) { $script:lastHeartbeatTick = [Diagnostics.Stopwatch]::GetTimestamp() - 31 * [Diagnostics.Stopwatch]::Frequency }
+    # The wall clock stepped back: its notion of the last write is now in the future, while
+    # the monotonic clock still shows the interval has passed.
+    if ($fixture.scene -eq 'heartbeat-clock-back' -and $script:steps -eq 2) {
+        $script:lastHeartbeat = [DateTime]::UtcNow.AddSeconds(600)
+        $script:lastHeartbeatTick = [Diagnostics.Stopwatch]::GetTimestamp() - 31 * [Diagnostics.Stopwatch]::Frequency
+    }
     if ($fixture.scene -eq 'config-garbled-midrun' -and $script:steps -eq 2) { [IO.File]::WriteAllText($fixture.configPath, '{') }
     if ($fixture.scene -eq 'config-garbled-midrun' -and $script:steps -eq 3) { [IO.File]::WriteAllText($fixture.configPath, ($fixture.config | ConvertTo-Json)) }
     if ($fixture.scene -eq 'config-removed-midrun' -and $script:steps -eq 2) { [IO.File]::Delete($fixture.configPath) }
@@ -425,6 +444,17 @@ describe("packaged PowerShell watcher behavior", () => {
     expect(stamps[1]).toBeGreaterThan(stamps[0]!);
   });
 
+  windowsTest("keeps writing heartbeats after the wall clock steps back", () => {
+    const result = runWatcher("heartbeat-clock-back");
+    expect(result.status).toBe(0);
+    const stamps = [...new Set(result.heartbeats)].map((text) =>
+      Date.parse((JSON.parse(text) as { timestamp: string }).timestamp),
+    );
+    expect(stamps).toHaveLength(2);
+    // The stamp in the file is still the wall clock, so readers can compare it.
+    expect(Math.abs(Date.now() - stamps[1]!)).toBeLessThan(60_000);
+  });
+
   windowsTest("logs start, launch and exit, and rotates the log at 256 KB", () => {
     const run = runWatcher("absent-app");
     expect(run.log).toContain("watcher starting");
@@ -511,6 +541,32 @@ describe("packaged PowerShell watcher behavior", () => {
     },
     60_000,
   );
+
+  windowsTest.each(["running-at-start", "closed-app"])(
+    "does not launch for a game that was already running when it started (%s)",
+    (scene) => {
+      const result = runWatcher(scene);
+      expect(result.status).toBe(0);
+      expect(result.launches).toEqual([]);
+      expect(result.steps).toBeGreaterThanOrEqual(4);
+      expect(result.log).toContain("already running when the watcher started");
+    },
+  );
+
+  windowsTest("launches for a game that starts after the watcher did", () => {
+    const result = runWatcher("game-starts-later");
+    expect(result.status).toBe(0);
+    expect(result.launches).toHaveLength(1);
+    expect(result.launches[0]?.step).toBeGreaterThanOrEqual(2);
+    expect(result.log).not.toContain("already running when the watcher started");
+  });
+
+  windowsTest("launches once for a new game after the one it found running has exited", () => {
+    const result = runWatcher("running-at-start-then-new");
+    expect(result.status).toBe(0);
+    expect(result.launches).toHaveLength(1);
+    expect(result.launches[0]?.step).toBeGreaterThanOrEqual(3);
+  });
 
   windowsTest("reads each Warframe process command line once", () => {
     expect(runWatcher("applet-only").queries).toBe(1);

@@ -18,8 +18,10 @@ interface WatcherStatusDeps {
   restart: () => Promise<void>;
 }
 
-/** A started watcher takes a second or two to write its first heartbeat. */
-const SETTLE_DELAYS_MS = [1500, 1500, 2000, 3000, 3000];
+/** A started watcher takes a second or two to write its first heartbeat. A takeover from
+ *  a stuck watcher waits up to 20 s for the lock and 10 s more after stopping it, so the
+ *  window runs about 35 s before Settings settles on "Stopped". */
+const SETTLE_DELAYS_MS = [1500, 1500, 2000, 3000, 3000, 4000, 4000, 5000, 5000, 6000];
 const POLL_MS = 15_000;
 
 export function createWatcherStatus(deps: WatcherStatusDeps): {

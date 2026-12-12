@@ -108,6 +108,7 @@ function Get-GameState {
         }
         $game = $false
         $known = @{}
+        $liveKeys = @()
         foreach ($candidate in $candidates) {
             $verdictKey = "$($candidate.Id)"
             try {
@@ -121,9 +122,10 @@ function Get-GameState {
             }
             if ($null -eq $verdict) { continue }
             $known[$verdictKey] = $verdict
-            if ($verdict) { $game = $true }
+            if ($verdict) { $game = $true; $liveKeys += $verdictKey }
         }
         $script:gameVerdicts = $known
+        $script:gameKeys = $liveKeys
         if ($game) { return $true }
         if ($unknown) { return $null }
         return $false
@@ -131,14 +133,17 @@ function Get-GameState {
 }
 
 # The app reads this file to tell whether the watcher is alive. Written through a
-# temporary file so a reader never sees half of it.
-$script:lastHeartbeat = [DateTime]::MinValue
+# temporary file so a reader never sees half of it. The interval is measured on the
+# monotonic clock, so a change of the wall clock cannot silence the watcher; the
+# timestamp inside the file stays UTC wall time, which is what readers compare it with.
+$script:lastHeartbeatTick = $null
 $script:heartbeatWritten = $false
 $script:heartbeatFailed = $false
 function Write-Heartbeat {
+    $tick = [Diagnostics.Stopwatch]::GetTimestamp()
+    if ($null -ne $script:lastHeartbeatTick -and ($tick - $script:lastHeartbeatTick) / [Diagnostics.Stopwatch]::Frequency -lt $heartbeatIntervalSeconds) { return }
+    $script:lastHeartbeatTick = $tick
     $now = [DateTime]::UtcNow
-    if (($now - $script:lastHeartbeat).TotalSeconds -lt $heartbeatIntervalSeconds) { return }
-    $script:lastHeartbeat = $now
     $temporary = "$heartbeatFile.$PID.tmp"
     try {
         $json = ConvertTo-Json -InputObject @{
@@ -252,6 +257,8 @@ function Enter-WatcherMutex([int]$Milliseconds) {
 }
 
 $gameVerdicts = @{}
+# Keys (process id and start time) of the game processes seen on the latest poll.
+$gameKeys = @()
 $revision = $null
 $mutex = New-Object Threading.Mutex($false, "Local\WFHelperWarframeWatcher-$key")
 $ownsMutex = $false
@@ -312,6 +319,21 @@ try {
     $settled = Read-WatcherConfig
     if ($settled.state -eq 'ok') { $revision = $settled.config.revision }
     $launchedForSession = $false
+    # A watcher launches WFHelper only for a game it saw start. The game processes that
+    # were already running when it began are noted once and never launch anything: a
+    # replacement watcher (the 10-minute registration after a crash, a stuck-watcher
+    # takeover) must not open the app in the middle of a game the user closed it for.
+    $existingGames = @{}
+    $baselined = $false
+    function Set-GameBaseline($State) {
+        if ($script:baselined -or $null -eq $State) { return }
+        $script:baselined = $true
+        foreach ($existingKey in @($script:gameKeys)) { $script:existingGames[$existingKey] = $true }
+        if ($script:existingGames.Count -gt 0) {
+            Write-WatcherLog 'Warframe was already running when the watcher started; it will launch WFHelper only for a game that starts later'
+        }
+    }
+    Set-GameBaseline (Get-GameState)
     $absentSince = $null
     $lastGood = $null
     $configProblem = $false
@@ -359,11 +381,16 @@ try {
             Write-WatcherLog 'the executable is back'
         }
         $game = Get-GameState
+        Set-GameBaseline $game
         if ($null -eq $game) {
             $absentSince = $null
         } elseif ($game) {
             $absentSince = $null
-            if (-not $launchedForSession -and [DateTime]::UtcNow -ge $nextLaunchAttempt) {
+            $newGame = $false
+            foreach ($liveKey in @($gameKeys)) {
+                if (-not $existingGames.ContainsKey($liveKey)) { $newGame = $true }
+            }
+            if ($newGame -and -not $launchedForSession -and [DateTime]::UtcNow -ge $nextLaunchAttempt) {
                 $appRunning = Test-AppRunning $config
                 if ($null -eq $appRunning) { Start-Sleep -Seconds 2; continue }
                 if (-not $appRunning) {
