@@ -53,11 +53,13 @@
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
   import RelicCompactCard from "../components/relics/RelicCompactCard.svelte";
+  import RelicRewardLegend from "../components/relics/RelicRewardLegend.svelte";
   import SearchBox from "../components/SearchBox.svelte";
   import SortControl from "../components/SortControl.svelte";
   import { defaultSortDirection } from "../lib/filters.js";
   import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
   import { buildMasteryLookup } from "../lib/masteryLookup.js";
+  import { showRewardLegend } from "../lib/relic/rewardLegend.js";
   import {
     isRewardNeeded,
     rewardMark as rewardMarkIn,
@@ -784,6 +786,9 @@
           </div>
         </div>
       </div>
+      {#if showRewardLegend(Boolean($inventoryData))}
+        <RelicRewardLegend />
+      {/if}
     {:else if sectionId === "relics.grid"}
       {#if loading}
         <div class="empty-state"><p>{$tr("relics.loading")}</p></div>
