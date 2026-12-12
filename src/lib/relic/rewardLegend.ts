@@ -26,9 +26,3 @@ export const REWARD_LEGEND: readonly RewardLegendEntry[] = [
     titleKey: "relics.rewardLegend.neededTitle",
   },
 ];
-
-/** Marks only come from the account's inventory; without one every icon is plain
- *  and a key for the highlights would describe something the cards never show. */
-export function showRewardLegend(hasInventory: boolean): boolean {
-  return hasInventory;
-}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildSafetyContext } from "../../../../src/lib/inventory/safetyRules.js";
-import { REWARD_LEGEND, showRewardLegend } from "../../../../src/lib/relic/rewardLegend.js";
+import { REWARD_LEGEND } from "../../../../src/lib/relic/rewardLegend.js";
 import {
   rewardMark,
   type RewardMark,
@@ -77,8 +77,21 @@ describe("the reward icon key", () => {
     }
   });
 
-  it("shows only when the account has an inventory to mark", () => {
-    expect(showRewardLegend(true)).toBe(true);
-    expect(showRewardLegend(false)).toBe(false);
+  // A held Forma Blueprint is an item, not a filtered-out resource, so it draws solid:
+  // the plain entry must not name Forma, and the Owned entry must not say "part".
+  it("describes held resources the way rewardMark draws them", () => {
+    expect(rewardMark(reward("Forma Blueprint", FORMA_BP), context({ held: true }))).toBe("held");
+    const strings = en as Record<string, string>;
+    expect(strings["relics.rewardLegend.neededTitle"]).not.toMatch(/forma/i);
+    expect(strings["relics.rewardLegend.heldTitle"]).not.toMatch(/\bpart\b/i);
+  });
+
+  it("gives the card tooltip and the key the same reason for a dashed icon", () => {
+    for (const [code, catalogue] of Object.entries({ en, de, ko, zh })) {
+      const strings = catalogue as Record<string, string>;
+      expect(strings["relics.rewardNotNeeded"].toLowerCase(), code).toContain(
+        strings["relics.rewardLegend.notNeededTitle"].toLowerCase(),
+      );
+    }
   });
 });
