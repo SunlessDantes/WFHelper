@@ -2,7 +2,7 @@ import { writable, type Readable } from "svelte/store";
 
 import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.js";
 
-export interface WatcherStatusView {
+interface WatcherStatusView {
   /** null until the first answer, or when the main process could not give one. */
   running: boolean | null;
   /** Waiting for a freshly started watcher to write its first heartbeat. */
