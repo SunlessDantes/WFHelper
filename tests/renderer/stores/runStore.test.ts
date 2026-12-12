@@ -141,6 +141,20 @@ describe("arbi run store", () => {
     expect(toast.level).toBe("info");
   });
 
+  it("leaves the skipped-run notice to the main window, not every popout", async () => {
+    vi.resetModules();
+    vi.doMock("../../../src/stores/popout.js", () => ({ isPopoutWindow: true }));
+    try {
+      const store = await import("../../../src/stores/arbiRuns.js");
+      h.on.mockClear();
+      store.subscribeArbiRunSkipped()();
+      expect(h.on).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../../../src/stores/popout.js");
+      vi.resetModules();
+    }
+  });
+
   it("drops a deleted run and re-reads the disk usage", async () => {
     replies({
       getArbiRuns: { runs: [arbiRun("a"), arbiRun("b")], diskUsageBytes: 100 },
