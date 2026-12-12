@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+// Runs only the Playwright specs a change can affect, so pre-push skips the full
+// suite; CI still runs every spec. --list prints the plan, --base <ref> sets the diff
+// base, args after -- go to Playwright, E2E_FULL=1 runs everything, and
+// E2E_PUSH_REFS (pre-push stdin) limits the diff to the pushed commits.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, posix, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const E2E_DIR = "e2e";
+
+// Always run when the app changes: it boots every window once.
+const BASELINE_SPECS = ["e2e/smoke.spec.ts"];
+
+// Specs for paths no spec is named after.
+const PATH_SPECS = [[/^src\/i18n\//, "e2e/lang-check.spec.ts"]];
+
+// Screenshot comparisons of the whole UI; any markup or style change can move them.
+const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
+
+// Changes here reach every window, so nothing short of the full suite covers them.
+const FULL_SUITE_PATTERNS = [
+  /^package\.json$/,
+  /^pnpm-lock\.yaml$/,
+  /^pnpm-workspace\.yaml$/,
+  /^playwright\.config\.ts$/,
+  /^vite\.config\.mjs$/,
+  /^tsconfig[^/]*\.json$/,
+  /^preload[^/]*\.ts$/,
+  /^src\/(App\.svelte|main\.ts|app\.css|index\.html)$/,
+  /^src\/styles\//,
+  /^src\/stores\/(app|data|preferences)\.ts$/,
+  /^ipc\/(context|ipcSecurity|ipcValidators|preloadListeners)\.ts$/,
+  /^services\/(appLifecycle|logger)\.ts$/,
+  /^scripts\/(bundle-preloads\.js|hidden-desktop\.mjs|e2e-affected\.mjs)$/,
+];
+
+// Paths that ship in the app. Anything else (docs, unit tests, the Worker, CI,
+// other scripts) cannot change what the e2e suite sees.
+const APP_PATTERNS = [
+  /^src\//,
+  /^renderer\//,
+  /^services\//,
+  /^ipc\//,
+  /^config\//,
+  /^assets\//,
+  /^resources\//,
+  /^native\//,
+  /^e2e\//,
+  /^[^/]+\.(ts|mjs|json|yaml)$/,
+];
+
+// If this many specs match, the selection saves little; run them all.
+const FULL_SUITE_THRESHOLD = 40;
+
+// Spec-name words too generic to tie a spec to a source file.
+const STOP_WORDS = new Set([
+  "spec",
+  "check",
+  "view",
+  "views",
+  "list",
+  "full",
+  "data",
+  "update",
+  "sort",
+  "order",
+  "settings",
+  "editor",
+  "editing",
+  "count",
+  "everything",
+  "latest",
+  "links",
+  "fallback",
+  "recovery",
+  "image",
+  "size",
+  "drag",
+  "interaction",
+  "placement",
+  "dialog",
+  "switch",
+  "panels",
+  "sections",
+  "summary",
+  "grid",
+  "performance",
+  "tracking",
+  "lifecycle",
+  "unavailable",
+  "reachable",
+  "restore",
+  "status",
+  "history",
+  "analysis",
+  "analytics",
+  "metadata",
+  "variants",
+  "details",
+  "stress",
+]);
+
+function stem(word) {
+  return word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
+}
+
+/** Lower-case words of a path: "src/components/market/OrderEditor.svelte" -> market, order, editor... */
+export function pathWords(file) {
+  return new Set(
+    file
+      .replace(/\.[^./]+$/, "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(stem),
+  );
+}
+
+/** Words of a spec name that can tie it to a source path. */
+export function specKeywords(spec) {
+  const name = posix.basename(spec).replace(/\.spec\.ts$/, "");
+  return name
+    .split("-")
+    .map(stem)
+    .filter((word) => word.length >= 3 && !STOP_WORDS.has(word));
+}
+
+const IMPORT_RE =
+  /(?:import|export)\s[^"']*?from\s+["'](\.{1,2}\/[^"']+)["']|import\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
+const IMPORT_EXTENSIONS = ["", ".ts", ".js", ".mjs", ".cjs", ".json", "/index.ts"];
+
+/** Repo-relative files a spec imports, followed through relative imports. */
+export function importClosure(spec, readFile) {
+  const seen = new Set();
+  const queue = [spec];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    const source = readFile(file);
+    if (source === undefined) continue;
+    seen.add(file);
+    if (!/\.(ts|js|mjs|cjs)$/.test(file)) continue;
+    for (const match of source.matchAll(IMPORT_RE)) {
+      const target = posix.normalize(posix.join(posix.dirname(file), match[1] ?? match[2]));
+      for (const ext of IMPORT_EXTENSIONS) {
+        if (readFile(target + ext) !== undefined) {
+          queue.push(target + ext);
+          break;
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+/**
+ * Decides which specs to run for a set of changed files.
+ * Returns { mode: "none" | "some" | "full", specs, reasons }.
+ */
+export function selectSpecs(changedFiles, specs, uncachedRead) {
+  const reasons = [];
+  const cache = new Map();
+  const readFile = (file) => {
+    if (!cache.has(file)) cache.set(file, uncachedRead(file));
+    return cache.get(file);
+  };
+  const appFiles = changedFiles.filter((file) => APP_PATTERNS.some((re) => re.test(file)));
+  if (appFiles.length === 0) {
+    return { mode: "none", specs: [], reasons: ["no app or e2e files changed"] };
+  }
+
+  const fullTrigger = appFiles.find((file) => FULL_SUITE_PATTERNS.some((re) => re.test(file)));
+  if (fullTrigger) {
+    return { mode: "full", specs, reasons: [`${fullTrigger} affects every window`] };
+  }
+
+  const changed = new Set(appFiles);
+  const covered = new Set();
+  const selected = new Set();
+  const add = (spec, why) => {
+    if (!specs.includes(spec) || selected.has(spec)) return;
+    selected.add(spec);
+    reasons.push(`${spec}: ${why}`);
+  };
+
+  for (const spec of specs) {
+    if (changed.has(spec)) {
+      add(spec, "spec changed");
+      continue;
+    }
+    const imported = [...importClosure(spec, readFile)].find(
+      (file) => file !== spec && changed.has(file),
+    );
+    if (imported) {
+      covered.add(imported);
+      add(spec, `imports ${imported}`);
+      continue;
+    }
+    const pathRule = PATH_SPECS.find(
+      ([re, target]) => target === spec && appFiles.some((file) => re.test(file)),
+    );
+    if (pathRule) {
+      const files = appFiles.filter((candidate) => pathRule[0].test(candidate));
+      for (const file of files) covered.add(file);
+      add(spec, `covers ${files.join(", ")}`);
+      continue;
+    }
+    const keywords = specKeywords(spec);
+    for (const file of appFiles) {
+      if (file.startsWith(`${E2E_DIR}/`)) continue;
+      const words = pathWords(file);
+      const hit = keywords.find((word) => words.has(word));
+      if (hit) {
+        covered.add(file);
+        add(spec, `"${hit}" matches ${file}`);
+      }
+    }
+  }
+
+  const unmatched = appFiles.filter(
+    (file) => !file.startsWith(`${E2E_DIR}/`) && !covered.has(file),
+  );
+  for (const spec of BASELINE_SPECS) add(spec, "baseline");
+  if (appFiles.some((file) => /\.(svelte|css)$/.test(file))) {
+    for (const spec of VISUAL_SPECS) add(spec, "markup or styles changed");
+  }
+
+  if (selected.size >= FULL_SUITE_THRESHOLD) {
+    return { mode: "full", specs, reasons: [`${selected.size} specs matched`] };
+  }
+  if (unmatched.length > 0) {
+    reasons.push(`no spec named after: ${unmatched.join(", ")} (CI's full run covers these)`);
+  }
+  return { mode: "some", specs: specs.filter((spec) => selected.has(spec)), reasons };
+}
+
+function git(...args) {
+  return execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+}
+
+function tryGit(...args) {
+  try {
+    return git(...args);
+  } catch {
+    return undefined;
+  }
+}
+
+const ZERO_SHA = /^0+$/;
+
+/** The main branch this checkout is closest to, so the diff holds only this branch's work. */
+function nearestMainBase(head) {
+  let best;
+  for (const ref of git(
+    "for-each-ref",
+    "--format=%(refname:short)",
+    "refs/remotes",
+    "refs/heads",
+  ).split("\n")) {
+    if (!/(^|\/)(main|master)$/.test(ref)) continue;
+    const mergeBase = tryGit("merge-base", head, ref);
+    if (!mergeBase) continue;
+    const distance = Number(git("rev-list", "--count", `${mergeBase}..${head}`));
+    if (!best || distance < best.distance) best = { ref, mergeBase, distance };
+  }
+  return best;
+}
+
+/** Changed files and a description of the range they came from. */
+function changedFiles({ base, pushRefs }) {
+  const files = new Set();
+  const ranges = [];
+  const addDiff = (...args) => {
+    for (const file of git("diff", "--name-only", "--no-renames", ...args).split("\n")) {
+      if (file) files.add(file);
+    }
+  };
+
+  const pushes = (pushRefs ?? "")
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter((parts) => parts.length === 4 && !ZERO_SHA.test(parts[1]));
+
+  if (base) {
+    const mergeBase = git("merge-base", base, "HEAD");
+    addDiff(mergeBase);
+    ranges.push(`${base} (merge base ${mergeBase.slice(0, 8)}) to the working tree`);
+  } else if (pushes.length > 0) {
+    for (const [, localSha, remoteRef, remoteSha] of pushes) {
+      const remoteKnown =
+        !ZERO_SHA.test(remoteSha) &&
+        tryGit("cat-file", "-e", `${remoteSha}^{commit}`) !== undefined;
+      const from = remoteKnown
+        ? tryGit("merge-base", remoteSha, localSha)
+        : nearestMainBase(localSha)?.mergeBase;
+      if (!from) return { files: undefined, ranges: [`no base found for ${remoteRef}`] };
+      addDiff(from, localSha);
+      ranges.push(
+        `${from.slice(0, 8)}..${localSha.slice(0, 8)} (${remoteKnown ? remoteRef : "new branch"})`,
+      );
+    }
+  } else {
+    const nearest = nearestMainBase("HEAD");
+    if (!nearest) return { files: undefined, ranges: ["no main branch found"] };
+    addDiff(nearest.mergeBase);
+    ranges.push(`${nearest.ref} (merge base ${nearest.mergeBase.slice(0, 8)}) to the working tree`);
+  }
+  return { files: [...files], ranges };
+}
+
+function listSpecs() {
+  return readdirSync(join(REPO_ROOT, E2E_DIR))
+    .filter((name) => name.endsWith(".spec.ts"))
+    .sort()
+    .map((name) => `${E2E_DIR}/${name}`);
+}
+
+function readRepoFile(file) {
+  const full = join(REPO_ROOT, file);
+  if (relative(REPO_ROOT, full).startsWith("..") || !existsSync(full)) return undefined;
+  try {
+    return readFileSync(full, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function main() {
+  const dashIndex = process.argv.indexOf("--", 2);
+  const args = process.argv.slice(2, dashIndex < 0 ? undefined : dashIndex);
+  const passThrough = dashIndex < 0 ? [] : process.argv.slice(dashIndex + 1);
+  const listOnly = args.includes("--list");
+  const baseIndex = args.indexOf("--base");
+  const base = baseIndex >= 0 ? args[baseIndex + 1] : undefined;
+  const specs = listSpecs();
+
+  let plan;
+  if (process.env.E2E_FULL === "1") {
+    plan = { mode: "full", specs, reasons: ["E2E_FULL=1"] };
+  } else {
+    const { files, ranges } = changedFiles({ base, pushRefs: process.env.E2E_PUSH_REFS });
+    console.log(`e2e-affected: diffing ${ranges.join("; ")}`);
+    plan = files
+      ? selectSpecs(files, specs, readRepoFile)
+      : { mode: "full", specs, reasons: [`${ranges.join("; ")}, so running everything`] };
+  }
+
+  for (const reason of plan.reasons) console.log(`  ${reason}`);
+  if (plan.mode === "none") {
+    console.log("e2e-affected: nothing to run");
+    return 0;
+  }
+  console.log(
+    plan.mode === "full"
+      ? `e2e-affected: running the full suite (${specs.length} specs)`
+      : `e2e-affected: running ${plan.specs.length} of ${specs.length} specs (E2E_FULL=1 runs them all)`,
+  );
+  if (listOnly) return 0;
+
+  const playwright = [
+    "scripts/hidden-desktop.mjs",
+    "node",
+    "node_modules/@playwright/test/cli.js",
+    "test",
+    "--config",
+    "playwright.config.ts",
+    ...(plan.mode === "full" ? [] : plan.specs),
+    ...passThrough,
+  ];
+  const result = spawnSync(process.execPath, playwright, { cwd: REPO_ROOT, stdio: "inherit" });
+  if (result.error) {
+    console.error(`e2e-affected: could not start Playwright: ${result.error.message}`);
+    return 1;
+  }
+  return result.status ?? 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exit(main());
+}

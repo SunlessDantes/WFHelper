@@ -35,9 +35,12 @@ pnpm run build           # production build
 The pre-push hook runs all of these, and also checks the ONNX models, typechecks
 and tests the Worker, and audits production dependencies. On Windows it then
 runs the Electron DBWIN test (`test:dbwin`), the reward scan test
-(`test:reward-scan`) and the Playwright suite on the fresh build
-(`test:e2e:built`). CI runs the same checks and a few more across its Linux and
-Windows jobs. It skips the dependency audit on pull requests and runs it on
+(`test:reward-scan`) and the Playwright specs the pushed commits can affect
+(`test:e2e:affected`). It picks specs by name and import from the changed files,
+always adds `smoke`, and runs everything when a shared file such as
+`package.json`, a preload or `src/App.svelte` changes. `E2E_FULL=1 git push` runs
+the whole suite. CI runs the full Playwright suite on every push, along with the
+same checks and a few more across its Linux and Windows jobs. It skips the dependency audit on pull requests and runs it on
 branch pushes.
 
 `pnpm run format` fixes formatting for you. Please do not skip the pre-push

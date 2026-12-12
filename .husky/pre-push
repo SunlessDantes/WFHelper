@@ -1,6 +1,9 @@
 # Blocking CI checks that can run on the current platform. Packaging stays CI-only.
 # bypass: git push --no-verify
 set -e
+# Git passes the pushed refs on stdin; keep them so e2e runs only what they touch.
+E2E_PUSH_REFS=$(cat)
+export E2E_PUSH_REFS
 pnpm run verify:onnx-models
 pnpm typecheck
 pnpm run backend:typecheck
@@ -16,5 +19,6 @@ pnpm run build
 if [ "${OS:-}" = "Windows_NT" ]; then
   pnpm run test:dbwin
   pnpm run test:reward-scan
-  pnpm run test:e2e:built
+  # Specs the pushed commits can affect; CI runs the full suite. E2E_FULL=1 runs it here.
+  pnpm run test:e2e:affected
 fi
