@@ -18,6 +18,9 @@
     Delete "$APPDATA\WFHelper\warframe-watcher.json"
     Delete "$APPDATA\WFHelper\warframe-watcher.ps1"
     Delete "$APPDATA\WFHelper\warframe-watcher-task.xml"
+    Delete "$APPDATA\WFHelper\warframe-watcher-heartbeat.json"
+    Delete "$APPDATA\WFHelper\logs\warframe-watcher.log"
+    Delete "$APPDATA\WFHelper\logs\warframe-watcher.old.log"
     nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "WFHelperWarframeWatcher" /F'
     Pop $0
     ReadEnvStr $0 "USERNAME"

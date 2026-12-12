@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,32 +10,122 @@ const watcher = path.resolve("scripts/warframe-watcher.ps1");
 
 const APP_PID_SCENES = new Set(["alive-app", "unreadable-app", "reused-pid"]);
 
-function runWatcher(scene: string): {
+const POWERSHELL = path.join(
+  process.env.SystemRoot || "C:\\Windows",
+  "System32/WindowsPowerShell/v1.0/powershell.exe",
+);
+const LOG_LIMIT = 262_144;
+
+interface WatcherRun {
   status: number | null;
-  launches: { file: string; style: string }[];
+  launches: { file: string; style: string; step: number }[];
   queries: number;
   timeout: number | null;
-} {
+  steps: number;
+  heartbeats: string[];
+  heartbeatLeft: boolean;
+  log: string;
+  previousLog: string | null;
+  elapsedMs: number;
+}
+
+interface RunOptions {
+  /** A heartbeat file already on disk, as another watcher would have written it. */
+  heartbeat?: { revision: string; ageSeconds: number };
+  /** Another process holds the watcher's mutex this many seconds. */
+  holdMutexSeconds?: number;
+}
+
+const sleepSync = (ms: number): void =>
+  void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** A second process owning the mutex: the watcher's own thread would re-enter it. */
+function holdMutex(dir: string, configPath: string, seconds: number): () => void {
+  const ready = path.join(dir, "holder-ready");
+  const holder = path.join(dir, "holder.ps1");
+  fs.writeFileSync(
+    holder,
+    String.raw`
+param([string]$ConfigPath, [string]$Ready, [int]$Seconds)
+$hash = [Security.Cryptography.SHA256]::Create()
+$key = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($ConfigPath)))).Replace('-', '')
+$mutex = New-Object Threading.Mutex($false, "Local\WFHelperWarframeWatcher-$key")
+[void]$mutex.WaitOne()
+[IO.File]::WriteAllText($Ready, 'ready')
+[Threading.Thread]::Sleep($Seconds * 1000)
+$mutex.ReleaseMutex()
+`,
+  );
+  const child = spawn(
+    POWERSHELL,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      holder,
+      configPath,
+      ready,
+      String(seconds),
+    ],
+    { windowsHide: true, stdio: "ignore" },
+  );
+  for (let waited = 0; !fs.existsSync(ready); waited += 50) {
+    if (waited > 15_000) throw new Error("the mutex holder never started");
+    sleepSync(50);
+  }
+  return () => void child.kill();
+}
+
+function runWatcher(scene: string, options: RunOptions = {}): WatcherRun {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-watcher-test-"));
+  let releaseHolder = (): void => {};
   try {
     const executable = path.join(dir, "fixture.exe");
     const configPath = path.join(dir, "watcher.json");
     const resultPath = path.join(dir, "result.json");
     const fixturePath = path.join(dir, "fixture.json");
+    const heartbeatPath = path.join(dir, "warframe-watcher-heartbeat.json");
+    const logDir = path.join(dir, "logs");
     const runner = path.join(dir, "run.ps1");
     const config = {
       enabled: true,
       revision: "fixture",
-      executable,
+      executable: scene === "bad-executable-path" ? path.join(dir, "bad|name.exe") : executable,
       arguments: ["--warframe-auto-launch"],
       appPid: APP_PID_SCENES.has(scene) ? 1234 : 0,
-      exitGraceMs: scene === "second-game" ? 5 : 10_000,
+      exitGraceMs: scene === "second-game" ? 5 : scene === "bad-grace" ? 0 : 10_000,
     };
-    fs.writeFileSync(executable, "Never executed: Start-Process is a fixture function.");
-    fs.writeFileSync(configPath, scene.includes("invalid") ? "{" : JSON.stringify(config));
+    if (!scene.startsWith("missing-executable")) {
+      fs.writeFileSync(executable, "Never executed: Start-Process is a fixture function.");
+    }
+    if (scene !== "missing-config") {
+      fs.writeFileSync(configPath, scene.includes("invalid") ? "{" : JSON.stringify(config));
+    }
+    if (options.heartbeat) {
+      fs.writeFileSync(
+        heartbeatPath,
+        JSON.stringify({
+          pid: 4242,
+          revision: options.heartbeat.revision,
+          timestamp: new Date(Date.now() - options.heartbeat.ageSeconds * 1000).toISOString(),
+        }),
+      );
+    }
+    if (scene === "log-rotation") {
+      fs.mkdirSync(logDir);
+      fs.writeFileSync(path.join(logDir, "warframe-watcher.log"), "x".repeat(LOG_LIMIT + 10));
+      fs.writeFileSync(path.join(logDir, "warframe-watcher.old.log"), "ancient");
+    }
+    // A file where the log folder belongs: every log write fails.
+    if (scene === "log-blocked") fs.writeFileSync(logDir, "not a folder");
+    if (options.holdMutexSeconds) {
+      releaseHolder = holdMutex(dir, configPath, options.holdMutexSeconds);
+    }
     fs.writeFileSync(
       fixturePath,
-      JSON.stringify({ scene, config, configPath, resultPath, watcher, executable }),
+      JSON.stringify({ scene, config, configPath, resultPath, watcher, executable, heartbeatPath }),
     );
     fs.writeFileSync(
       runner,
@@ -45,6 +135,7 @@ $script:steps = 0
 $script:queries = 0
 $script:timeout = $null
 $script:launches = @()
+$script:heartbeats = @()
 function Get-Process {
     [CmdletBinding()] param([int]$Id)
     if ($Id -eq $PID) { return [pscustomobject]@{ SessionId = 1 } }
@@ -85,7 +176,7 @@ function Get-CimInstance {
 }
 function Start-Process {
     param($FilePath, $ArgumentList, $WindowStyle)
-    $script:launches += @{ file = $FilePath; style = $WindowStyle }
+    $script:launches += @{ file = $FilePath; style = $WindowStyle; step = $script:steps }
 }
 function Start-Sleep {
     param([int]$Seconds, [int]$Milliseconds)
@@ -96,7 +187,13 @@ function Start-Sleep {
         return
     }
     $script:steps++
+    if ([IO.File]::Exists($fixture.heartbeatPath)) { $script:heartbeats += [IO.File]::ReadAllText($fixture.heartbeatPath) }
     if ($fixture.scene -eq 'second-game') { [Threading.Thread]::Sleep(10) }
+    if ($fixture.scene -eq 'missing-executable' -and $script:steps -eq 2) { [IO.File]::WriteAllText($fixture.executable, 'back') }
+    if ($fixture.scene -eq 'heartbeat-refresh' -and $script:steps -eq 2) { $script:lastHeartbeat = [DateTime]::UtcNow.AddSeconds(-31) }
+    if ($fixture.scene -eq 'config-garbled-midrun' -and $script:steps -eq 2) { [IO.File]::WriteAllText($fixture.configPath, '{') }
+    if ($fixture.scene -eq 'config-garbled-midrun' -and $script:steps -eq 3) { [IO.File]::WriteAllText($fixture.configPath, ($fixture.config | ConvertTo-Json)) }
+    if ($fixture.scene -eq 'config-removed-midrun' -and $script:steps -eq 2) { [IO.File]::Delete($fixture.configPath) }
     if ($script:steps -ge 4) {
         $fixture.config.enabled = $false
         [IO.File]::WriteAllText($fixture.configPath, ($fixture.config | ConvertTo-Json))
@@ -108,14 +205,12 @@ if ($fixture.scene -eq 'changed-executable') {
 }
 . $fixture.watcher -ConfigPath $fixture.configPath -ExpectedExecutable $fixture.executable
 if ($LASTEXITCODE -eq 1) { exit 1 }
-[IO.File]::WriteAllText($fixture.resultPath, (ConvertTo-Json -InputObject @{ launches = @($script:launches); queries = $script:queries; timeout = $script:timeout } -Compress))
+[IO.File]::WriteAllText($fixture.resultPath, (ConvertTo-Json -InputObject @{ launches = @($script:launches); queries = $script:queries; timeout = $script:timeout; steps = $script:steps; heartbeats = @($script:heartbeats); heartbeatLeft = [IO.File]::Exists($fixture.heartbeatPath) } -Compress))
 `,
     );
+    const started = Date.now();
     const child = spawnSync(
-      path.join(
-        process.env.SystemRoot || "C:\\Windows",
-        "System32/WindowsPowerShell/v1.0/powershell.exe",
-      ),
+      POWERSHELL,
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", runner],
       {
         windowsHide: true,
@@ -124,17 +219,26 @@ if ($LASTEXITCODE -eq 1) { exit 1 }
         env: { ...process.env, WFH_WATCHER_FIXTURE: fixturePath },
       },
     );
+    const elapsedMs = Date.now() - started;
     if (child.error) throw child.error;
     if (child.stderr) throw new Error(child.stderr);
     const result = fs.existsSync(resultPath)
-      ? (JSON.parse(fs.readFileSync(resultPath, "utf8")) as {
-          launches: { file: string; style: string }[];
-          queries: number;
-          timeout: number | null;
-        })
-      : { launches: [], queries: 0, timeout: null };
-    return { status: child.status, ...result };
+      ? (JSON.parse(fs.readFileSync(resultPath, "utf8")) as Pick<
+          WatcherRun,
+          "launches" | "queries" | "timeout" | "steps" | "heartbeats" | "heartbeatLeft"
+        >)
+      : { launches: [], queries: 0, timeout: null, steps: 0, heartbeats: [], heartbeatLeft: false };
+    const readText = (file: string): string | null =>
+      fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, "utf8") : null;
+    return {
+      status: child.status,
+      ...result,
+      log: readText(path.join(logDir, "warframe-watcher.log")) ?? "",
+      previousLog: readText(path.join(logDir, "warframe-watcher.old.log")),
+      elapsedMs,
+    };
   } finally {
+    releaseHolder();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -172,13 +276,137 @@ describe("packaged PowerShell watcher behavior", () => {
     expect(result.launches[0]?.style ?? null).toBeNull();
   });
 
-  windowsTest(
-    "recovers a transient invalid config but terminates on persistent invalid JSON",
-    () => {
-      expect(runWatcher("transient-invalid").status).toBe(0);
-      expect(runWatcher("persistent-invalid").status).toBe(1);
-    },
-  );
+  windowsTest("recovers a transient invalid config", () => {
+    expect(runWatcher("transient-invalid").status).toBe(0);
+  });
+
+  windowsTest("keeps waiting on a config that never parses instead of exiting", () => {
+    const result = runWatcher("persistent-invalid");
+    expect(result.status).toBe(0);
+    expect(result.launches).toEqual([]);
+    // Only a good config, written at the fourth sleep, ends the loop.
+    expect(result.steps).toBeGreaterThanOrEqual(4);
+    expect(result.log).toContain("waiting for a good config");
+  });
+
+  windowsTest("keeps the last good config while the file is being rewritten", () => {
+    const result = runWatcher("config-garbled-midrun");
+    expect(result.status).toBe(0);
+    expect(result.steps).toBeGreaterThanOrEqual(4);
+    expect(result.launches).toHaveLength(1);
+    expect(result.log).toContain("keeping the last good config");
+    expect(result.log).toContain("usable again");
+  });
+
+  windowsTest("treats an unusable grace period as a transient config", () => {
+    const result = runWatcher("bad-grace");
+    expect(result.status).toBe(0);
+    expect(result.launches).toEqual([]);
+    expect(result.steps).toBeGreaterThanOrEqual(4);
+  });
+
+  windowsTest("exits cleanly when the config file is gone", () => {
+    const atStart = runWatcher("missing-config");
+    expect(atStart.status).toBe(0);
+    expect(atStart.launches).toEqual([]);
+    expect(atStart.log).toContain("the config file is gone");
+    const midRun = runWatcher("config-removed-midrun");
+    expect(midRun.status).toBe(0);
+    expect(midRun.steps).toBe(2);
+    expect(midRun.log).toContain("exit: the config file is gone");
+  });
+
+  windowsTest("waits for a missing executable and launches once it is back", () => {
+    const result = runWatcher("missing-executable");
+    expect(result.status).toBe(0);
+    expect(result.launches).toHaveLength(1);
+    expect(result.launches[0]?.step).toBeGreaterThanOrEqual(2);
+    expect(result.log).toContain("the executable is missing");
+    expect(result.log).toContain("the executable is back");
+  });
+
+  windowsTest("never launches, and never exits, while the executable stays missing", () => {
+    const result = runWatcher("missing-executable-forever");
+    expect(result.status).toBe(0);
+    expect(result.launches).toEqual([]);
+    expect(result.steps).toBeGreaterThanOrEqual(4);
+    expect(result.heartbeats.length).toBeGreaterThan(0);
+  });
+
+  windowsTest("exits non-zero, and says why, only on an unexpected error", () => {
+    const result = runWatcher("bad-executable-path");
+    expect(result.status).toBe(1);
+    expect(result.log).toContain("exit with an error");
+  });
+
+  windowsTest("writes a heartbeat at most every 30 seconds and removes it on exit", () => {
+    const result = runWatcher("alive-app");
+    expect(result.status).toBe(0);
+    // Four sleeps passed in well under a second, so one heartbeat covers them all.
+    expect(new Set(result.heartbeats).size).toBe(1);
+    const beat = JSON.parse(result.heartbeats[0]!) as {
+      pid: number;
+      revision: string;
+      timestamp: string;
+    };
+    expect(beat.pid).toBeGreaterThan(0);
+    expect(beat.revision).toBe("fixture");
+    expect(Math.abs(Date.now() - Date.parse(beat.timestamp))).toBeLessThan(60_000);
+    expect(result.heartbeatLeft).toBe(false);
+  });
+
+  windowsTest("writes a fresh heartbeat once the interval has passed", () => {
+    const result = runWatcher("heartbeat-refresh");
+    const stamps = [...new Set(result.heartbeats)].map((text) =>
+      Date.parse((JSON.parse(text) as { timestamp: string }).timestamp),
+    );
+    expect(stamps).toHaveLength(2);
+    expect(stamps[1]).toBeGreaterThan(stamps[0]!);
+  });
+
+  windowsTest("logs start, launch and exit, and rotates the log at 256 KB", () => {
+    const run = runWatcher("absent-app");
+    expect(run.log).toContain("watcher starting");
+    expect(run.log).toContain("launched WFHelper");
+    expect(run.log).toContain("exit: automatic launch is turned off");
+    expect(run.log).not.toContain(os.userInfo().username);
+    const rotated = runWatcher("log-rotation");
+    expect(rotated.previousLog).toHaveLength(LOG_LIMIT + 10);
+    expect(rotated.log).toContain("watcher starting");
+    expect(rotated.log.length).toBeLessThan(LOG_LIMIT);
+  });
+
+  windowsTest("keeps watching when the log cannot be written", () => {
+    const result = runWatcher("log-blocked");
+    expect(result.status).toBe(0);
+    expect(result.launches).toHaveLength(1);
+  });
+
+  windowsTest("a repeat run leaves at once while a healthy watcher holds the lock", () => {
+    const result = runWatcher("absent-app", {
+      holdMutexSeconds: 14,
+      heartbeat: { revision: "fixture", ageSeconds: 5 },
+    });
+    expect(result.status).toBe(0);
+    expect(result.launches).toEqual([]);
+    expect(result.log).toContain("already running");
+    expect(result.elapsedMs).toBeLessThan(10_000);
+  });
+
+  windowsTest.each([
+    ["a retiring older revision", { revision: "older", ageSeconds: 5 }],
+    ["a silent holder", { revision: "fixture", ageSeconds: 300 }],
+    ["a holder without a heartbeat", undefined],
+  ])("takes the lock over from %s", (_name, heartbeat) => {
+    const result = runWatcher("absent-app", {
+      holdMutexSeconds: 3,
+      ...(heartbeat ? { heartbeat } : {}),
+    });
+    expect(result.status).toBe(0);
+    expect(result.log).toContain("took over the lock");
+    expect(result.launches).toHaveLength(1);
+    expect(result.elapsedMs).toBeGreaterThan(2000);
+  });
 
   windowsTest("reads each Warframe process command line once", () => {
     expect(runWatcher("applet-only").queries).toBe(1);
