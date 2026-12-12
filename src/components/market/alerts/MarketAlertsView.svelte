@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
   import { tr } from "../../../lib/i18n.js";
   import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
@@ -6,6 +7,7 @@
   import { addToast } from "../../../stores/toasts.js";
   import { itemDb, parsedItems, wfmItems } from "../../../stores/data.js";
   import { savedSelections } from "../../../stores/inventorySelection.js";
+  import { pendingMarketAlertHitId } from "../../../stores/market.js";
   import MarketAlertCard from "./MarketAlertCard.svelte";
   import MarketAlertRuleEditor from "./MarketAlertRuleEditor.svelte";
   import ItemImage from "../../ItemImage.svelte";
@@ -35,9 +37,13 @@
   let exportText = $state("");
   let testFiring = $state<string | null>(null);
   let hitSellerFilter = $state<"all" | "online" | "ingame">("all");
+  let highlightedHitId = $state<string | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  let requestedRefreshForHitId = "";
   const hitSort = persistedString("wf_market_alert_hit_sort", ALERT_HIT_SORTS, "newest");
 
   const LIVE_REFRESH_MS = 20_000;
+  const HIGHLIGHT_MS = 2_500;
 
   async function refresh(): Promise<void> {
     const [list, hitList, engineStatus] = await Promise.all([
@@ -74,7 +80,34 @@
     return () => {
       off();
       clearInterval(timer);
+      if (highlightTimer) clearTimeout(highlightTimer);
     };
+  });
+
+  $effect(() => {
+    const targetId = $pendingMarketAlertHitId;
+    if (!targetId) return;
+    const match = hits.find((hit) => hit.id === targetId);
+    if (!match) {
+      if (requestedRefreshForHitId !== targetId) {
+        requestedRefreshForHitId = targetId;
+        void refreshLive();
+      }
+      return;
+    }
+    if (hitSellerFilter !== "all" && match.sellerStatus !== hitSellerFilter) {
+      hitSellerFilter = "all";
+    }
+    pendingMarketAlertHitId.set(null);
+    highlightedHitId = targetId;
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => {
+      if (highlightedHitId === targetId) highlightedHitId = null;
+    }, HIGHLIGHT_MS);
+    void tick().then(() => {
+      const selector = `[data-alert-hit="${CSS.escape(targetId)}"]`;
+      document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   });
 
   const cards = $derived(
@@ -146,7 +179,7 @@
           level: "info",
           message: $tr("marketAlerts.testResult", {
             count: result.matches,
-            detail: result.detail,
+            detail: result.detail.includes("\n") ? `\n${result.detail}` : result.detail,
           }),
         });
       } else {
@@ -232,6 +265,15 @@
     try {
       await navigator.clipboard.writeText(exportText);
       addToast({ level: "info", message: $tr("common.copied") });
+    } catch {
+      addToast({ level: "warning", message: $tr("common.copyFailed") });
+    }
+  }
+
+  async function copyWhisper(whisper: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(whisper);
+      addToast({ level: "success", message: $tr("common.copied") });
     } catch {
       addToast({ level: "warning", message: $tr("common.copyFailed") });
     }
@@ -443,8 +485,12 @@
         {#each visibleHits as hit (hit.id)}
           {@const sellRule = itemRuleById.get(hit.ruleId)}
           <div
-            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-border px-2 py-1.5 text-sm"
+            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border px-2 py-1.5 text-sm transition-colors {highlightedHitId ===
+            hit.id
+              ? 'border-accent bg-accent/10 ring-1 ring-accent'
+              : 'border-border'}"
             data-alert-hit={hit.id}
+            data-alert-hit-highlighted={highlightedHitId === hit.id ? "true" : undefined}
           >
             {#if thumbByRuleId.get(hit.ruleId)}
               <div class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden">
@@ -465,6 +511,14 @@
               <span class="text-xs text-text-secondary">@{hit.seller}</span>
             {/if}
             <div class="ml-auto flex items-center gap-2">
+              {#if hit.whisper}
+                <button
+                  class="link-btn"
+                  data-alert-copy-whisper
+                  title={hit.whisper}
+                  onclick={() => void copyWhisper(hit.whisper!)}>{$tr("browse.copyWhisper")}</button
+                >
+              {/if}
               {#if sellRule}
                 <button
                   class="link-btn"

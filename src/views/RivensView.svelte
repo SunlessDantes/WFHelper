@@ -26,10 +26,11 @@
   import SharedFilterBar from "../components/SharedFilterBar.svelte";
   import RivenPolarityIcon from "../components/RivenPolarityIcon.svelte";
   import ItemImage from "../components/ItemImage.svelte";
+  import { currentView } from "../stores/app.js";
   import { inventoryData, itemDb, rivenStatNames } from "../stores/data.js";
   import { sharedFilters } from "../stores/filters.js";
   import { rivenCardSize } from "../stores/rivenCardSize.js";
-  import { marketContracts } from "../stores/market.js";
+  import { marketContracts, setMarketViewState } from "../stores/market.js";
   import { addToast } from "../stores/toasts.js";
   import { readStorage, writeStorage } from "../lib/persistence.js";
   import { tr } from "../lib/i18n.js";
@@ -89,6 +90,7 @@
     { key: "unveiled", label: $tr("rivens.tab.unveiled") },
     { key: "veiled", label: $tr("rivens.tab.veiled") },
     { key: "finder", label: $tr("rivens.tab.finder") },
+    { key: "sniper", label: $tr("rivens.tab.sniper") },
   ]);
   const SORT_OPTIONS: Array<[RivenSortKey, string]> = $derived([
     ["name", $tr("common.name")],
@@ -214,6 +216,11 @@
   }
 
   function setViewTab(key: string): void {
+    if (key === "sniper") {
+      setMarketViewState({ typeTab: "alerts" });
+      currentView.set("market");
+      return;
+    }
     viewTab = key as RivenViewTab;
     writeStorage(VIEW_TAB_KEY, key);
   }

@@ -20,6 +20,7 @@ interface CachePayload {
 interface RivenWeapons {
   fetchedAt: number;
   slugs: ReadonlySet<string>;
+  names: Readonly<Record<string, string>>;
 }
 
 let _memo: RivenWeapons | null = null;
@@ -71,7 +72,7 @@ function parseItems(raw: unknown): Record<string, string> | null {
 }
 
 function memoize(fetchedAt: number, items: Record<string, string>): RivenWeapons {
-  _memo = { fetchedAt, slugs: new Set(Object.keys(items)) };
+  _memo = { fetchedAt, slugs: new Set(Object.keys(items)), names: items };
   return _memo;
 }
 
@@ -115,6 +116,15 @@ async function load(): Promise<RivenWeapons | null> {
 // A failed refresh returns null; a stale set would reject a newly listed weapon.
 export async function getRivenWeaponSlugs(): Promise<ReadonlySet<string> | null> {
   return (await load())?.slugs ?? null;
+}
+
+/** Returns the cached English weapon name for a WFM riven slug, if cached. */
+export function getCachedRivenWeaponName(slug: string): string | null {
+  if (!_memo) {
+    const cached = cache.read();
+    if (cached) memoize(cached.fetchedAt, cached.items);
+  }
+  return _memo?.names[slug] ?? null;
 }
 
 /** null means the list is unavailable, so callers must fail open rather than
