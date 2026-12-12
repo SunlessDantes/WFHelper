@@ -83,8 +83,8 @@ interface FramePart {
   name: string;
 }
 
-/** Two named Mag Prime parts from the shipped item database, so the fixture follows
- *  whatever the database spells today. */
+/** Two named Mag Prime components from the shipped item database, so the fixture
+ *  follows whatever the database spells today. */
 async function readFrameParts(page: Page): Promise<FramePart[]> {
   const parts = await page.evaluate(async (frame) => {
     const db = (await window.api.getItemDatabase()) as unknown as Record<
@@ -95,7 +95,11 @@ async function readFrameParts(page: Page): Promise<FramePart[]> {
     for (const component of db[frame]?.components ?? []) {
       const uniqueName = component.uniqueName;
       const name = uniqueName ? db[uniqueName]?.name : undefined;
-      if (uniqueName && name) found.push({ uniqueName, name });
+      // The frame's own blueprint reads as held once the frame is owned, so only
+      // its components can stand for a part the frame no longer needs.
+      if (uniqueName && name && !uniqueName.endsWith("/MagPrimeBlueprint")) {
+        found.push({ uniqueName, name });
+      }
     }
     return found;
   }, FRAME);
