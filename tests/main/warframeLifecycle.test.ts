@@ -564,15 +564,13 @@ describe("Warframe lifecycle", () => {
     ["write", "disk full"],
     ["spawn", "spawn denied"],
     ["schtasks", "Access is denied"],
-    ["run", "Windows refused to start the watcher"],
   ])("rolls back a %s failure and permits retry", async (failure, message) => {
     h.files.set(configPath, '{"enabled":false,"revision":"old"}');
     if (failure === "write") h.failWrite = true;
     else if (failure === "spawn") {
       vi.stubEnv("WFHELPER_USER_DATA", "C:\\sandbox");
       h.spawnError = true;
-    } else if (failure === "run") h.runFails = true;
-    else h.schtasksFails = true;
+    } else h.schtasksFails = true;
     await expect(lifecycle.configureWarframeLifecycle(true)).rejects.toThrow(message);
     expect(h.files.get(configPath)).toBe('{"enabled":false,"revision":"old"}');
     if (failure !== "spawn") {
@@ -583,6 +581,18 @@ describe("Warframe lifecycle", () => {
     h.runFails = false;
     await lifecycle.configureWarframeLifecycle(true);
     expect(JSON.parse(h.files.get(configPath)!)).toMatchObject({ enabled: true });
+  });
+
+  it("keeps the sign-in task when Windows refuses to run it on a cold start", async () => {
+    h.files.set(configPath, JSON.stringify({ enabled: true, revision: "old" }));
+    h.runFails = true;
+
+    await expect(lifecycle.configureWarframeLifecycle(true)).resolves.toBeUndefined();
+
+    expect(schtasksCalls()).not.toContain(`/Delete /TN ${USER_TASK} /F`);
+    expect(JSON.parse(h.files.get(configPath)!)).toMatchObject({ enabled: true });
+    expect(h.files.has(taskPath)).toBe(true);
+    expect(h.warn).toHaveBeenCalledWith(expect.stringContaining("Access is denied"));
   });
 
   it("reports the original failure when re-registering the task also fails", async () => {

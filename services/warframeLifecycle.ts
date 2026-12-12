@@ -216,9 +216,10 @@ async function apply(nextEnabled: boolean): Promise<void> {
       // attached powershell.exe dies with the app (Node's kill-on-close job). Task
       // Scheduler runs the sign-in task's command outside the app, as at sign-in.
       const started = await runSchtasks(["/Run", "/TN", watcherTaskName()]);
+      // The task is registered, so a refused run is not a failed enable: keep it for sign-in.
       if (!started.ok) {
-        throw new Error(
-          `Windows refused to start the watcher: ${started.output || "unknown error"}`,
+        log.warn(
+          `Could not start the watcher now; it will start at the next Windows sign-in: ${started.output || "unknown error"}`,
         );
       }
       return;
