@@ -161,6 +161,26 @@ describe("buildArbiComparison", () => {
     expect(kpd?.cells.map((c) => c.best)).toEqual([true, false]);
   });
 
+  it("never ranks a client run's longer window against a host run", () => {
+    // The client run is timed through load-in and extraction, so it reads longer.
+    const client = makeRun({
+      id: "client",
+      clientSide: true,
+      stats: null,
+      durationSec: 1200,
+      vitusActual: 400,
+    });
+    const host = makeRun({ id: "host", durationSec: 600, vitusActual: 300 });
+    const rows = buildArbiComparison([client, host], []);
+    const duration = rows.find((row) => row.metric.key === "durationSec");
+    expect(duration?.cells.map((c) => c.best)).toEqual([false, false]);
+    const vpm = rows.find((row) => row.metric.key === "vitusPerMin");
+    expect(vpm?.cells.map((c) => c.best)).toEqual([false, false]);
+    // Vitus itself is a total, so it still compares.
+    const vitus = rows.find((row) => row.metric.key === "vitusActual");
+    expect(vitus?.cells.map((c) => c.best)).toEqual([true, false]);
+  });
+
   it("highlights nothing when a single run is compared", () => {
     const rows = buildArbiComparison([fast], []);
     expect(rows.every((row) => row.cells.every((cell) => !cell.best))).toBe(true);

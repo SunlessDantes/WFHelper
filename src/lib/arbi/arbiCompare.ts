@@ -196,6 +196,10 @@ function mean(values: readonly number[]): number | null {
   return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
+/** A client run is timed from mission start to extraction, a host run from its first
+ * wave to its last activity, so these two never rank a client run against a host one. */
+const WINDOW_METRICS: ReadonlySet<ArbiMetricKey> = new Set(["durationSec", "vitusPerMin"]);
+
 /** One row per metric, cells in `runs` order, best value flagged (ties share it). */
 export function buildArbiComparison(
   runs: readonly ArbiRunRecord[],
@@ -203,7 +207,13 @@ export function buildArbiComparison(
 ): ArbiCompareRow[] {
   return ARBI_COMPARE_METRICS.map((metric) => {
     const values = runs.map((run) => arbiMetricValue(run, metric.key));
-    const present = values.filter((v): v is number => v !== null && Number.isFinite(v));
+    const mixed = runs.some(isClientRun) && runs.some((run) => !isClientRun(run));
+    // With mixed columns a window metric ranks only the host runs.
+    const ranks = (index: number): boolean =>
+      !(mixed && WINDOW_METRICS.has(metric.key) && isClientRun(runs[index]));
+    const present = values.filter(
+      (v, index): v is number => v !== null && Number.isFinite(v) && ranks(index),
+    );
     const bestValue =
       present.length > 0
         ? metric.better === "high"
@@ -215,10 +225,10 @@ export function buildArbiComparison(
       .filter((v): v is number => v !== null && Number.isFinite(v));
     return {
       metric,
-      cells: values.map((value) => ({
+      cells: values.map((value, index) => ({
         value,
         // A single column has no comparison to win.
-        best: bestValue !== null && present.length > 1 && value === bestValue,
+        best: bestValue !== null && present.length > 1 && ranks(index) && value === bestValue,
       })),
       average: mean(poolValues),
     };

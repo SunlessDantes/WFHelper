@@ -94,6 +94,16 @@ describe("arbiKpiKeys", () => {
     ]);
     expect(arbiKpiKeys(makeRun({ stats: null }))).toEqual(["drones", "enemies", "duration"]);
   });
+
+  it("adds the entered Vitus and its rate to a host run without stats", () => {
+    expect(arbiKpiKeys(makeRun({ stats: null, vitusActual: 300 }))).toEqual([
+      "drones",
+      "enemies",
+      "duration",
+      "vitus",
+      "vpm",
+    ]);
+  });
 });
 
 describe("arbiDetailSections", () => {
@@ -113,8 +123,8 @@ describe("arbiDetailSections", () => {
     expect(arbiDetailSections(run).vitusEntry).toBe(true);
   });
 
-  it("offers no Vitus entry on a host run that has no stats to read it against", () => {
-    expect(arbiDetailSections(makeRun({ stats: null })).vitusEntry).toBe(false);
+  it("lets a host Survival or Excavation run, which has no stats, record its Vitus too", () => {
+    expect(arbiDetailSections(makeRun({ stats: null })).vitusEntry).toBe(true);
   });
 
   it("shows everything for a host run with stats and no client note", () => {
@@ -128,7 +138,7 @@ describe("arbiDetailSections", () => {
       charts: false,
       confidence: true,
       clientNotice: false,
-      vitusEntry: false,
+      vitusEntry: true,
     });
   });
 });

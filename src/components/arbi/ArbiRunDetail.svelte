@@ -483,6 +483,9 @@
       <ThemedPanel className="p-5">
         <p class="m-0 text-sm text-text-muted">{$tr("arbi.noStats")}</p>
       </ThemedPanel>
+      {#if sections.vitusEntry}
+        <ArbiVitusPanel {run} />
+      {/if}
     {/if}
   </div>
 </div>

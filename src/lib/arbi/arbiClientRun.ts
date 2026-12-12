@@ -22,9 +22,12 @@ export function arbiKpiKeys(run: ArbiRunRecord): ArbiKpiKey[] {
     if (run.vitusActual === null) return ["duration"];
     return run.durationSec > 0 ? ["duration", "vitus", "vpm"] : ["duration", "vitus"];
   }
-  return run.stats
-    ? ["drones", "enemies", "kpd", "duration", "interval", "vpm"]
-    : ["drones", "enemies", "duration"];
+  if (run.stats) return ["drones", "enemies", "kpd", "duration", "interval", "vpm"];
+  // Survival and Excavation hosts get no model, but the Vitus typed in still has a rate.
+  if (run.vitusActual === null) return ["drones", "enemies", "duration"];
+  return run.durationSec > 0
+    ? ["drones", "enemies", "duration", "vitus", "vpm"]
+    : ["drones", "enemies", "duration", "vitus"];
 }
 
 /** Which blocks of the run detail apply. */
@@ -35,8 +38,9 @@ export function arbiDetailSections(run: ArbiRunRecord): {
   confidence: boolean;
   /** The note explaining why the host-only blocks are missing. */
   clientNotice: boolean;
-  /** The panel where the player records the Vitus the run earned. A client run has
-   * no model to compare it with, but its total still feeds the list, the filter and Compare. */
+  /** The panel where the player records the Vitus the run earned. Every run gets it: a run
+   * with no stats (a client run, a host Survival) has no model to compare it with, but its
+   * total still feeds the list, the filter and Compare. */
   vitusEntry: boolean;
 } {
   const client = isClientRun(run);
@@ -44,6 +48,6 @@ export function arbiDetailSections(run: ArbiRunRecord): {
     charts: !client && run.stats !== null,
     confidence: !client,
     clientNotice: client,
-    vitusEntry: client || run.stats !== null,
+    vitusEntry: true,
   };
 }
