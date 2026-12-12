@@ -304,6 +304,7 @@
     "tradeNotificationSeconds",
     "tradeDesktopNotificationsEnabled",
     "windowsNotificationSeconds",
+    "marketAlertClickAction",
     "tradeNotificationOverlayEnabled",
     "relicRewardsOverlayEnabled",
     "relicRecommendationOverlayEnabled",
@@ -1005,6 +1006,29 @@
                   bind:value={form.windowsNotificationSeconds}
                   on:change={autoSave}
                   class="settings-input"
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                as="div"
+                label={$tr("settings.marketAlertClickAction")}
+                dataSetting="market-alert-click-action"
+                wrapControl
+              >
+                <SegmentedControl
+                  value={form.marketAlertClickAction}
+                  options={[
+                    { value: "open", label: $tr("settings.marketAlertClickOpen") },
+                    { value: "copy", label: $tr("settings.marketAlertClickCopy") },
+                  ]}
+                  onChange={(next) => {
+                    form = {
+                      ...form,
+                      marketAlertClickAction: next === "copy" ? "copy" : "open",
+                    };
+                    autoSave();
+                  }}
+                  wrap
                 />
               </SettingsRow>
             </div>

@@ -12,7 +12,11 @@ import { subscribePtRunSaved } from "../stores/ptRuns.js";
 import { currentView } from "../stores/app.js";
 import { inventoryData, inventoryModifiedAt, parsedItems } from "../stores/data.js";
 import { masteryData } from "../stores/mastery.js";
-import { applyClosedWfmListing } from "../stores/market.js";
+import {
+  applyClosedWfmListing,
+  pendingMarketAlertHitId,
+  setMarketViewState,
+} from "../stores/market.js";
 import { addNotificationEntry, loadNotificationHistory } from "../stores/notifications.js";
 import { detectedWarframeUiScale, overlaySettings } from "../stores/overlaySettings.js";
 import { addToast } from "../stores/toasts.js";
@@ -109,6 +113,13 @@ export function initRendererEvents(): () => void {
     on("arbi-open-run", (runId) => {
       pendingArbiRunId.set(runId);
       currentView.set("arbi");
+    }),
+
+    // Market alert notification click: open Market -> Alerts and focus the hit.
+    on("market-alerts:focus-hit", (hitId) => {
+      pendingMarketAlertHitId.set(hitId);
+      setMarketViewState({ typeTab: "alerts" });
+      currentView.set("market");
     }),
 
     // DE overlay refresh and game language changes rebuild what main serves.

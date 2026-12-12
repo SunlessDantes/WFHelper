@@ -119,6 +119,9 @@ export interface PreloadAPI {
   onMarketAlertsChanged: (
     callback: (data: IpcEventMap["market-alerts:changed"]) => void,
   ) => () => void;
+  onMarketAlertsFocusHit: (
+    callback: (hitId: IpcEventMap["market-alerts:focus-hit"]) => void,
+  ) => () => void;
   onNotificationSoundPlay: (
     callback: (payload: IpcEventMap["notification-sound-play"]) => void,
   ) => () => void;

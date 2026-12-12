@@ -1595,3 +1595,194 @@ describe("status error lifetime", () => {
     expect(getMarketAlertEngineStatus().lastError).toBeNull();
   });
 });
+
+describe("hit whisper formatting", () => {
+  it("builds a riven whisper without brackets and passes the hit to deliverNative", async () => {
+    mocks.requestMock.mockResolvedValue({
+      payload: {
+        auctions: [
+          {
+            id: "riven-whisper-1",
+            owner: { ingame_name: "TennoSeller", status: "ingame" },
+            buyout_price: 15,
+            starting_price: null,
+            is_direct_sell: true,
+            item: {
+              name: "[visi-satiata]",
+              weapon_url_name: "torid",
+              re_rolls: 3,
+              mastery_level: 12,
+              mod_rank: 8,
+              polarity: "madurai",
+              attributes: [
+                { url_name: "critical_chance", value: 120, positive: true },
+                { url_name: "critical_damage", value: 90, positive: true },
+                { url_name: "zoom", value: -40, positive: false },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    saveOk(rivenRuleRaw({ riven: { weaponUrlName: "torid" } }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const [hit] = getMarketAlertHits();
+    expect(hit?.whisper).toBe(
+      '/w TennoSeller Hi! I want to buy: "Torid Visi-satiata" for 15 platinum. (warframe.market through WFHelper)',
+    );
+    expect(hit?.whisper).not.toContain("[");
+    expect(hit?.whisper).not.toContain("]");
+    expect(deliverMock).toHaveBeenCalledTimes(1);
+    expect(deliverMock.mock.calls[0]?.[2]).toMatchObject({
+      id: hit?.id,
+      whisper: hit?.whisper,
+    });
+
+    // Reload from disk to confirm whisper survives persistence.
+    stopMarketAlerts();
+    resetMarketAlertsForTest();
+    expect(getMarketAlertHits()[0]?.whisper).toBe(hit?.whisper);
+  });
+
+  it("builds buy and sell whispers for item hits", async () => {
+    mocks.catalogSlugMock.mockResolvedValue({ item_name: "Energy Nexus" });
+    mocks.requestV2Mock.mockResolvedValue(
+      ordersPayload([{ id: "ord-sell", owner: "ModVendor", type: "sell", platinum: 25 }]),
+    );
+    saveOk({
+      id: "rule-item-sell",
+      name: "Energy Nexus",
+      kind: "item",
+      enabled: true,
+      cooldownMinutes: 60,
+      noCooldown: false,
+      item: { itemUrlName: "energy_nexus", side: "sell", maxPlatinum: 50, statuses: ["ingame"] },
+    });
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    expect(getMarketAlertHits()[0]?.whisper).toBe(
+      '/w ModVendor Hi! I want to buy: "Energy Nexus" for 25 platinum. (warframe.market through WFHelper)',
+    );
+  });
+});
+
+describe("riven notification formatting", () => {
+  const GRADE_LINE = /^(-?[A-Za-z /]+) (S|[ABC][+-]?|F)$/;
+
+  it("puts the price at the top and lists each perk with its letter grade instead of %", async () => {
+    mocks.requestMock.mockResolvedValue({
+      payload: {
+        auctions: [
+          {
+            id: "riven-graded-1",
+            owner: { ingame_name: "TennoSeller", status: "ingame" },
+            buyout_price: 15,
+            starting_price: null,
+            is_direct_sell: true,
+            item: {
+              name: "crita-satitis",
+              weapon_url_name: "torid",
+              re_rolls: 5,
+              mastery_level: 14,
+              mod_rank: 8,
+              polarity: "madurai",
+              attributes: [
+                { url_name: "zoom", value: -45, positive: false },
+                { url_name: "critical_chance", value: 190, positive: true },
+                { url_name: "critical_damage", value: 145, positive: true },
+                { url_name: "multishot", value: 105, positive: true },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    saveOk(rivenRuleRaw({ name: "Torid", riven: { weaponUrlName: "torid" } }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    expect(mocks.dispatchMock).toHaveBeenCalledTimes(1);
+    const payload = mocks.dispatchMock.mock.calls[0]?.[0];
+    expect(payload?.title).toBe("15p - Riven: Torid");
+    expect(payload?.body).not.toContain("%");
+
+    const lines = payload?.body.split("\n") ?? [];
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/^Critical Chance (S|[ABC][+-]?|F)$/);
+    expect(lines[1]).toMatch(/^Critical Damage (S|[ABC][+-]?|F)$/);
+    expect(lines[2]).toMatch(/^Multishot (S|[ABC][+-]?|F)$/);
+    expect(lines[3]).toMatch(/^-Zoom (S|[ABC][+-]?|F)$/);
+    for (const line of lines) expect(line).toMatch(GRADE_LINE);
+
+    expect(deliverMock).toHaveBeenCalledTimes(1);
+    expect(deliverMock.mock.calls[0]?.[0]).toBe(payload?.title);
+    expect(deliverMock.mock.calls[0]?.[1]).toBe(payload?.body);
+  });
+
+  it("shows starting bid and extra-match count in the title without clipping perk lines", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "bid-1",
+          buyout: null,
+          starting: 50,
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "critical_damage", value: 90, positive: true },
+            { url_name: "multishot", value: 70, positive: true },
+            { url_name: "zoom", value: -40, positive: false },
+          ],
+        },
+        {
+          id: "bid-2",
+          buyout: null,
+          starting: 60,
+          attributes: [
+            { url_name: "critical_chance", value: 115, positive: true },
+            { url_name: "critical_damage", value: 85, positive: true },
+          ],
+        },
+      ]),
+    );
+    saveOk(rivenRuleRaw({ name: "Rubico", riven: { includeBidOnly: true } }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const payload = mocks.dispatchMock.mock.calls[0]?.[0];
+    expect(payload?.title).toBe("50p starting bid - Riven: Rubico (+1 more)");
+    expect(payload?.body.split("\n")).toHaveLength(4);
+    expect(payload?.body).not.toContain("more");
+  });
+
+  it("uses the price-first graded notification format when test-firing a riven rule", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "test-fire-riven",
+          buyout: 25,
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "critical_damage", value: 90, positive: true },
+            { url_name: "zoom", value: -40, positive: false },
+          ],
+        },
+      ]),
+    );
+    saveOk(rivenRuleRaw({ name: "Rubico" }));
+    initEngine();
+
+    const result = await testFireMarketAlertRule("rule-riven");
+    expect(result.ok).toBe(true);
+    const payload = mocks.dispatchMock.mock.calls[0]?.[0];
+    expect(payload?.title).toBe("Test: 25p - Riven: Rubico");
+    expect(payload?.body).not.toContain("%");
+    expect(payload?.body.split("\n")).toHaveLength(3);
+    if (result.ok) {
+      expect(result.detail).toBe(`25p - Riven: Rubico\n${payload?.body}`);
+      expect(result.detail).not.toContain("%");
+    }
+  });
+});

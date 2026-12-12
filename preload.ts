@@ -176,6 +176,7 @@ import {
   MARKET_ALERTS_CLEAR_HITS,
   MARKET_ALERTS_DELETE,
   MARKET_ALERTS_EXPORT,
+  MARKET_ALERTS_FOCUS_HIT,
   MARKET_ALERTS_HITS,
   MARKET_ALERTS_IMPORT,
   MARKET_ALERTS_LIST,
@@ -322,6 +323,10 @@ try {
     onMarketAlertsChanged: ipcDataBridge<IpcEventMap["market-alerts:changed"]>(
       ipcRenderer,
       MARKET_ALERTS_CHANGED,
+    ),
+    onMarketAlertsFocusHit: ipcDataBridge<IpcEventMap["market-alerts:focus-hit"]>(
+      ipcRenderer,
+      MARKET_ALERTS_FOCUS_HIT,
     ),
     onNotificationSoundPlay: ipcDataBridge<IpcEventMap["notification-sound-play"]>(
       ipcRenderer,

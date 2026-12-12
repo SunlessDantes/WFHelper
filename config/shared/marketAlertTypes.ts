@@ -142,8 +142,51 @@ export interface MarketAlertHit {
   platinum: number | null;
   seller?: string;
   sellerStatus?: string;
+  /** Ready-to-paste in-game trade whisper; absent when seller or price is missing. */
+  whisper?: string;
   endo?: number;
   endoPerPlat?: number;
+}
+
+function stripBrackets(text: string): string {
+  return text.replace(/[[\]]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function formatRivenSuffix(suffix: string): string {
+  return suffix
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+/** Joins weapon name and WFM riven suffix into a plain display name without brackets. */
+export function formatRivenDisplayName(weaponName: string, rivenSuffix?: string): string {
+  const cleanWeapon = stripBrackets(weaponName);
+  const cleanSuffix = stripBrackets(rivenSuffix ?? "");
+  if (!cleanSuffix) return cleanWeapon;
+  if (!cleanWeapon) return formatRivenSuffix(cleanSuffix);
+  if (cleanSuffix.toLowerCase().startsWith(cleanWeapon.toLowerCase())) {
+    const remainder = cleanSuffix.slice(cleanWeapon.length).trim();
+    return remainder ? `${cleanWeapon} ${formatRivenSuffix(remainder)}` : cleanWeapon;
+  }
+  return `${cleanWeapon} ${formatRivenSuffix(cleanSuffix)}`;
+}
+
+/** Builds a warframe.market trade whisper without bracketed chat links. */
+export function buildMarketAlertWhisper(params: {
+  seller: string;
+  itemName: string;
+  platinum: number | null;
+  action?: "buy" | "sell";
+}): string | undefined {
+  const seller = params.seller.trim();
+  const itemName = stripBrackets(params.itemName);
+  if (!seller || !itemName || params.platinum == null || !Number.isFinite(params.platinum)) {
+    return undefined;
+  }
+  const verb = params.action === "sell" ? "sell" : "buy";
+  return `/w ${seller} Hi! I want to ${verb}: "${itemName}" for ${params.platinum} platinum. (warframe.market through WFHelper)`;
 }
 
 interface MarketAlertSchedulerHealth {
