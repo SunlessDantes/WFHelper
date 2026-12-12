@@ -5,21 +5,27 @@
 // E2E_PUSH_REFS (pre-push stdin) limits the diff to the pushed commits.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const E2E_DIR = "e2e";
+const FIXTURES_DIR = "tests/fixtures/";
 
 // Always run when the app changes: it boots every window once.
-const BASELINE_SPECS = ["e2e/smoke.spec.ts"];
+export const BASELINE_SPECS = ["e2e/smoke.spec.ts"];
 
-// Specs for paths no spec is named after.
-const PATH_SPECS = [[/^src\/i18n\//, "e2e/lang-check.spec.ts"]];
+// Specs for paths no spec is named after. startup-fallback loads the built main
+// process at runtime, so no import points at it.
+export const PATH_SPECS = [
+  [/^src\/i18n\//, "e2e/lang-check.spec.ts"],
+  [/^main\.ts$/, "e2e/startup-fallback.spec.ts"],
+  [/^src\/(views\/StatsView\.svelte|components\/stats\/)/, "e2e/tracking-performance.spec.ts"],
+];
 
 // Screenshot comparisons of the whole UI; any markup or style change can move them.
-const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
+export const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
 
 // Changes here reach every window, so nothing short of the full suite covers them.
 const FULL_SUITE_PATTERNS = [
@@ -38,8 +44,8 @@ const FULL_SUITE_PATTERNS = [
   /^scripts\/(bundle-preloads\.js|hidden-desktop\.mjs|e2e-affected\.mjs)$/,
 ];
 
-// Paths that ship in the app. Anything else (docs, unit tests, the Worker, CI,
-// other scripts) cannot change what the e2e suite sees.
+// Paths that ship in the app, plus test fixtures a spec may read. Anything else
+// (docs, unit tests, the Worker, CI, other scripts) cannot change what e2e sees.
 const APP_PATTERNS = [
   /^src\//,
   /^renderer\//,
@@ -50,6 +56,7 @@ const APP_PATTERNS = [
   /^resources\//,
   /^native\//,
   /^e2e\//,
+  /^tests\/fixtures\//,
   /^[^/]+\.(ts|mjs|json|yaml)$/,
 ];
 
@@ -159,6 +166,10 @@ export function importClosure(spec, readFile) {
   return seen;
 }
 
+const SNAPSHOT_RE = /^e2e\/([^/]+\.spec\.ts)-snapshots\//;
+const isTestFile = (file) => file.startsWith(`${E2E_DIR}/`) || file.startsWith(FIXTURES_DIR);
+const isLoose = (file) => isTestFile(file) && !/\.spec\.ts$/.test(file);
+
 /**
  * Decides which specs to run for a set of changed files.
  * Returns { mode: "none" | "some" | "full", specs, reasons }.
@@ -170,14 +181,13 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
     if (!cache.has(file)) cache.set(file, uncachedRead(file));
     return cache.get(file);
   };
+  const fullTrigger = changedFiles.find((file) => FULL_SUITE_PATTERNS.some((re) => re.test(file)));
+  if (fullTrigger) {
+    return { mode: "full", specs, reasons: [`${fullTrigger} affects every window`] };
+  }
   const appFiles = changedFiles.filter((file) => APP_PATTERNS.some((re) => re.test(file)));
   if (appFiles.length === 0) {
     return { mode: "none", specs: [], reasons: ["no app or e2e files changed"] };
-  }
-
-  const fullTrigger = appFiles.find((file) => FULL_SUITE_PATTERNS.some((re) => re.test(file)));
-  if (fullTrigger) {
-    return { mode: "full", specs, reasons: [`${fullTrigger} affects every window`] };
   }
 
   const changed = new Set(appFiles);
@@ -194,12 +204,12 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
       add(spec, "spec changed");
       continue;
     }
-    const imported = [...importClosure(spec, readFile)].find(
+    const imported = [...importClosure(spec, readFile)].filter(
       (file) => file !== spec && changed.has(file),
     );
-    if (imported) {
-      covered.add(imported);
-      add(spec, `imports ${imported}`);
+    if (imported.length > 0) {
+      for (const file of imported) covered.add(file);
+      add(spec, `imports ${imported[0]}`);
       continue;
     }
     const pathRule = PATH_SPECS.find(
@@ -213,7 +223,7 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
     }
     const keywords = specKeywords(spec);
     for (const file of appFiles) {
-      if (file.startsWith(`${E2E_DIR}/`)) continue;
+      if (isTestFile(file)) continue;
       const words = pathWords(file);
       const hit = keywords.find((word) => words.has(word));
       if (hit) {
@@ -223,9 +233,31 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
     }
   }
 
-  const unmatched = appFiles.filter(
-    (file) => !file.startsWith(`${E2E_DIR}/`) && !covered.has(file),
-  );
+  // Files a spec loads by path (scenarios, snapshots, fixtures) leave no import behind.
+  for (const file of appFiles.filter(
+    (candidate) => isLoose(candidate) && !covered.has(candidate),
+  )) {
+    const snapshot = SNAPSHOT_RE.exec(file);
+    const users = snapshot
+      ? [`${E2E_DIR}/${snapshot[1]}`]
+      : specs.filter((spec) => (readFile(spec) ?? "").includes(posix.basename(file)));
+    for (const spec of users) add(spec, `${snapshot ? "snapshot" : "references"} ${file}`);
+    if (users.length > 0) {
+      covered.add(file);
+    } else if (file.startsWith(`${E2E_DIR}/`) && !file.endsWith(".md")) {
+      return {
+        mode: "full",
+        specs,
+        reasons: [`${file} is an e2e file no spec is known to use, so running everything`],
+      };
+    }
+  }
+
+  const unmatched = appFiles.filter((file) => !isTestFile(file) && !covered.has(file));
+  const hasAppChange = appFiles.some((file) => !file.startsWith(FIXTURES_DIR));
+  if (!hasAppChange && selected.size === 0) {
+    return { mode: "none", specs: [], reasons: ["changed fixtures are not used by any spec"] };
+  }
   for (const spec of BASELINE_SPECS) add(spec, "baseline");
   if (appFiles.some((file) => /\.(svelte|css)$/.test(file))) {
     for (const spec of VISUAL_SPECS) add(spec, "markup or styles changed");
@@ -272,6 +304,21 @@ function nearestMainBase(head) {
   return best;
 }
 
+/**
+ * Where to diff a pushed ref from. An existing remote ref diffs against the remote tip
+ * itself, so a rollback or force-push still shows the files it changed.
+ */
+export function pushDiffBase({ localSha, remoteSha, remoteKnown, nearestMergeBase }) {
+  if (ZERO_SHA.test(remoteSha)) {
+    return nearestMergeBase
+      ? { from: nearestMergeBase }
+      : { full: `no main branch found for new branch at ${localSha.slice(0, 8)}` };
+  }
+  return remoteKnown
+    ? { from: remoteSha }
+    : { full: `remote tip ${remoteSha.slice(0, 8)} is not in this clone` };
+}
+
 /** Changed files and a description of the range they came from. */
 function changedFiles({ base, pushRefs }) {
   const files = new Set();
@@ -293,16 +340,17 @@ function changedFiles({ base, pushRefs }) {
     ranges.push(`${base} (merge base ${mergeBase.slice(0, 8)}) to the working tree`);
   } else if (pushes.length > 0) {
     for (const [, localSha, remoteRef, remoteSha] of pushes) {
-      const remoteKnown =
-        !ZERO_SHA.test(remoteSha) &&
-        tryGit("cat-file", "-e", `${remoteSha}^{commit}`) !== undefined;
-      const from = remoteKnown
-        ? tryGit("merge-base", remoteSha, localSha)
-        : nearestMainBase(localSha)?.mergeBase;
-      if (!from) return { files: undefined, ranges: [`no base found for ${remoteRef}`] };
-      addDiff(from, localSha);
+      const isNew = ZERO_SHA.test(remoteSha);
+      const base = pushDiffBase({
+        localSha,
+        remoteSha,
+        remoteKnown: !isNew && tryGit("cat-file", "-e", `${remoteSha}^{commit}`) !== undefined,
+        nearestMergeBase: isNew ? nearestMainBase(localSha)?.mergeBase : undefined,
+      });
+      if (base.full) return { files: undefined, ranges: [`${remoteRef}: ${base.full}`] };
+      addDiff(base.from, localSha);
       ranges.push(
-        `${from.slice(0, 8)}..${localSha.slice(0, 8)} (${remoteKnown ? remoteRef : "new branch"})`,
+        `${base.from.slice(0, 8)}..${localSha.slice(0, 8)} (${isNew ? "new branch" : remoteRef})`,
       );
     }
   } else {
@@ -324,11 +372,8 @@ function listSpecs() {
 function readRepoFile(file) {
   const full = join(REPO_ROOT, file);
   if (relative(REPO_ROOT, full).startsWith("..") || !existsSync(full)) return undefined;
-  try {
-    return readFileSync(full, "utf8");
-  } catch {
-    return undefined;
-  }
+  if (statSync(full).isDirectory()) return undefined;
+  return readFileSync(full, "utf8");
 }
 
 function main() {
@@ -346,9 +391,14 @@ function main() {
   } else {
     const { files, ranges } = changedFiles({ base, pushRefs: process.env.E2E_PUSH_REFS });
     console.log(`e2e-affected: diffing ${ranges.join("; ")}`);
-    plan = files
-      ? selectSpecs(files, specs, readRepoFile)
-      : { mode: "full", specs, reasons: [`${ranges.join("; ")}, so running everything`] };
+    plan = { mode: "full", specs, reasons: [`${ranges.join("; ")}, so running everything`] };
+    if (files) {
+      try {
+        plan = selectSpecs(files, specs, readRepoFile);
+      } catch (error) {
+        plan.reasons = [`could not read ${error.message}, so running everything`];
+      }
+    }
   }
 
   for (const reason of plan.reasons) console.log(`  ${reason}`);
