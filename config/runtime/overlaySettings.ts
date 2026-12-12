@@ -19,8 +19,7 @@ export interface FissureAlert {
   planet: string;
 }
 
-export const MARKET_ALERT_CLICK_ACTIONS = ["open", "copy"] as const;
-export type MarketAlertClickAction = (typeof MARKET_ALERT_CLICK_ACTIONS)[number];
+type MarketAlertClickAction = "open" | "copy";
 
 export const OVERLAY_WINDOW_KEYS = [
   "reward",

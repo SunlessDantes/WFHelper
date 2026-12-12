@@ -675,13 +675,13 @@ export function gradeRiven(
   return { stats: gradedStats, overallGrade, attributeGrade };
 }
 
-export interface WfmContractStat {
+interface WfmContractStat {
   name: string;
   positive: boolean;
   value: number | null;
 }
 
-export interface WfmContractGradeRequest {
+interface WfmContractGradeRequest {
   weaponName: string;
   modRank: number | null;
   stats: WfmContractStat[];

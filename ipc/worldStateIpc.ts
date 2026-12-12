@@ -599,7 +599,7 @@ function sendDesktopNotification(title: string, body: string): void {
   });
 }
 
-export interface DesktopNotificationOptions {
+interface DesktopNotificationOptions {
   onClick?: () => void;
 }
 
