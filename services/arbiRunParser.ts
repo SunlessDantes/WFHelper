@@ -78,6 +78,16 @@ const DISRUPTION_ROUND_START =
 const DISRUPTION_ROUND_DONE =
   /SentientArtifactMission\.lua: Disruption: State change: ARTIFACT_ROUND_DONE/;
 const DISRUPTION_CONDUITS_PER_ROUND = 4;
+// A joined player never sees ARTIFACT_ROUND_DONE; the mission script logs the round
+// reward on their side instead, once per finished round.
+const CLIENT_ROUND_REWARD =
+  /SentientArtifactMission\.lua: Disruption: Endless mission reward given \(client\)/;
+// Any Disruption script line (ModeState changes, round rewards) shows a joined player
+// is still playing; the host never needs this because its enemy-spawn lines already say so.
+const CLIENT_DISRUPTION_ACTIVITY = /SentientArtifactMission\.lua:/;
+// Fires only while the player's avatar moves, which the orbiter and loading screens
+// never do. Without it a joined player's Excavation or Survival logs nothing at all.
+const CLIENT_AVATAR_MOVE = /Setting PM_DODGE to /;
 
 const SATURATION_BUCKET_WIDTH = 3;
 const SATURATION_MAX_COUNT = 30;
@@ -161,6 +171,8 @@ interface RunState {
   /** Timestamp of the StartRound game-state line (gameplay actually begins). */
   missionStartSec: number | null;
   runEndSec: number | null;
+  /** runEndSec came from the EOM commit or a confirmed abort, not a following mission. */
+  endedByMarker: boolean;
   lastActivitySec: number;
   eventCount: number;
   /** Saw an AI spawn line. Only the host logs those, so false means client-side. */
@@ -291,6 +303,7 @@ export function createArbiParser(): ArbiParser {
       runStartSec: gameTimeSec,
       missionStartSec: null,
       runEndSec: null,
+      endedByMarker: false,
       lastActivitySec: gameTimeSec,
       eventCount: 0,
       hostTelemetry: false,
@@ -358,11 +371,17 @@ export function createArbiParser(): ArbiParser {
     if (!run) return null;
 
     if (ABORT_CONFIRMED.test(line)) {
-      if (ts > 0) run.runEndSec = ts;
+      if (ts > 0) {
+        run.runEndSec = ts;
+        run.endedByMarker = true;
+      }
       return { type: "run-end", reason: "aborted" };
     }
     if (EOM_COMMIT.test(line)) {
-      if (ts > 0) run.runEndSec = ts;
+      if (ts > 0) {
+        run.runEndSec = ts;
+        run.endedByMarker = true;
+      }
       return { type: "run-end", reason: "mission-end" };
     }
 
@@ -446,6 +465,24 @@ export function createArbiParser(): ArbiParser {
           run.pauseIntervals.push({ start: run.currentPauseStart, end: ts });
           run.currentPauseStart = null;
         }
+      }
+    }
+
+    if (!run.hostTelemetry) {
+      if (run.missionType === "disruption" && CLIENT_DISRUPTION_ACTIVITY.test(line)) {
+        run.eventCount++;
+        if (ts > 0) run.lastActivitySec = Math.max(run.lastActivitySec, ts);
+        if (ts > 0 && run.roundEnds.length === 0 && CLIENT_ROUND_REWARD.test(line)) {
+          run.rotations++;
+          run.rewardTimestamps.push(ts);
+        }
+      }
+      if (
+        run.missionStartSec !== null &&
+        line.includes("PM_DODGE") &&
+        CLIENT_AVATAR_MOVE.test(line)
+      ) {
+        run.eventCount++;
       }
     }
 
@@ -667,7 +704,14 @@ export function createArbiParser(): ArbiParser {
 
     const startSec =
       r.preciseStartSec ?? r.droneTimestamps[0] ?? r.missionStartSec ?? r.runStartSec;
-    let durationSec = Math.max(0, r.lastActivitySec - startSec);
+    // A joined player's last activity is a reward, not the end: the mission carried on
+    // to extraction, and its own end marker is the only place that shows it.
+    const clientSide = !r.hostTelemetry;
+    const windowEndSec =
+      clientSide && r.endedByMarker && r.runEndSec !== null
+        ? Math.max(r.lastActivitySec, r.runEndSec)
+        : r.lastActivitySec;
+    let durationSec = Math.max(0, windowEndSec - startSec);
     // No real combat window (early abort; a few load-time drone spawns can
     // still span a few ms) - the end marker pins the actual mission window.
     if (durationSec < 1 && r.runEndSec !== null) {
@@ -675,7 +719,9 @@ export function createArbiParser(): ArbiParser {
     }
 
     let stats: ArbiRunStats | null = null;
-    if (hasFullStats(r)) {
+    // No enemy-spawn lines means no drones, enemies or timeline to analyze, so a joined
+    // player's run keeps no stats at all rather than a block of zeros.
+    if (hasFullStats(r) && !clientSide) {
       let avgDroneIntervalSec: number | null = null;
       if (drones > 1) {
         let sum = 0;

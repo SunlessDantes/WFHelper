@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createArbiParser } from "../../services/arbiRunParser";
@@ -407,6 +409,7 @@ describe("arbi run end + type detection (real EE.log lines)", () => {
     const defense = runParser([
       missionLine(100, "Arbitration: Olympus (Mars)"),
       "110.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode30",
+      droneLine(120),
     ]);
     expect(defense?.missionType).toBe("defense");
     expect(defense?.stats).not.toBeNull();
@@ -723,5 +726,119 @@ describe("window saturation", () => {
     expect(pct[0]).toBeCloseTo(200 / 3, 6);
     // Without the [130,140] pause exclusion this window would read 33.3%.
     expect(pct[1]).toBeCloseTo(50, 6);
+  });
+});
+
+describe("a run joined as a client", () => {
+  const FIXTURE = path.join(__dirname, "..", "fixtures", "arbi", "sedna-client-disruption-ee.log");
+  const fixtureLines = (): string[] => fs.readFileSync(FIXTURE, "utf-8").split(/\r?\n/);
+
+  const clientRewardLine = (ts: number) =>
+    `${ts.toFixed(3)} Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)`;
+  const modeStateLine = (ts: number, state: number) =>
+    `${ts.toFixed(3)} Script [Info]: SentientArtifactMission.lua: ModeState = ${state} (ModeState)`;
+  const moveLine = (ts: number) =>
+    `${ts.toFixed(3)} Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false`;
+  const eomLine = (ts: number) => `${ts.toFixed(3)} Sys [Info]: EOM missionLocationUnlocked=1`;
+
+  it("reads the rounds, squad and end of a real client log", () => {
+    const parser = createArbiParser();
+    const events = fixtureLines().flatMap((line) => parser.feedLine(line) ?? []);
+    expect(events.map((event) => event.type)).toEqual(["run-start", "run-end"]);
+    expect(events[1]).toEqual({ type: "run-end", reason: "mission-end" });
+
+    const run = parser.finalize();
+    expect(run?.hostTelemetry).toBe(false);
+    expect(run?.node).toBe("Kappa (Sedna)");
+    expect(run?.solNode).toBe("SolNode177");
+    expect(run?.missionType).toBe("disruption");
+    expect(run?.missionTypeRaw).toBe("MT_ARTIFACT");
+    expect(run?.players).toEqual(["Player1", "Player2", "Player3", "Player4"]);
+    // Six "reward given" lines; the 19 SurvivalReward.swf lines are Elitium pickups.
+    expect(run?.rotations).toBe(6);
+    // Mission start (OnStateStarted) to the EOM commit, not to the last reward.
+    expect(run?.runEndSec).toBe(1232.069);
+    expect(run?.durationSec).toBeCloseTo(1232.069 - 65.048, 3);
+    // Nothing was measured on the enemy side, so nothing is invented for it.
+    expect(run?.stats).toBeNull();
+    expect(run?.drones).toBe(0);
+    expect(run?.totalEnemies).toBe(0);
+  });
+
+  it("keeps a client run alive on mission script and movement lines only", () => {
+    const parser = createArbiParser();
+    parser.feedLine(missionLine(100, "Kappa (Sedna) - Arbitration"));
+    expect(parser.activityCount()).toBe(0);
+
+    // Movement before the mission starts is a loading-screen artefact.
+    parser.feedLine(moveLine(105));
+    expect(parser.activityCount()).toBe(0);
+
+    parser.feedLine(mtLine(110, "MT_ARTIFACT"));
+    parser.feedLine(moveLine(120));
+    expect(parser.activityCount()).toBe(1);
+    parser.feedLine(modeStateLine(130, 3));
+    expect(parser.activityCount()).toBe(2);
+    parser.feedLine("140.000 Sys [Info]: orbiter chatter");
+    expect(parser.activityCount()).toBe(2);
+  });
+
+  it("ends a client run at its mission end, not at the last reward", () => {
+    const run = runParser([
+      missionLine(100, "Kappa (Sedna) - Arbitration"),
+      mtLine(110, "MT_ARTIFACT"),
+      clientRewardLine(300),
+      clientRewardLine(500),
+      eomLine(650),
+    ]);
+    expect(run?.rotations).toBe(2);
+    expect(run?.lastActivitySec).toBe(500);
+    expect(run?.runEndSec).toBe(650);
+    expect(run?.durationSec).toBe(540);
+  });
+
+  it("does not stretch a client run to the next mission's name line", () => {
+    const run = runParser([
+      missionLine(100, "Kappa (Sedna) - Arbitration"),
+      mtLine(110, "MT_ARTIFACT"),
+      clientRewardLine(300),
+      clientRewardLine(500),
+      // The player dropped out without an EOM or abort line; hours later a new mission starts.
+      missionLine(9000, "Cetus (Earth)"),
+    ]);
+    expect(run?.runEndSec).toBe(9000);
+    expect(run?.durationSec).toBe(390);
+  });
+
+  it("counts a client reward line only for a client", () => {
+    const hosted = runParser([
+      missionLine(100, "Apollo (Lua) - Arbitration"),
+      mtLine(101, "MT_ARTIFACT"),
+      droneLine(110),
+      stateLine(120, "ARTIFACT_ROUND"),
+      clientRewardLine(400),
+      stateLine(401, "ARTIFACT_ROUND_DONE"),
+    ]);
+    // The host's own round-done line is the one rotation; the extra reward line adds none.
+    expect(hosted?.hostTelemetry).toBe(true);
+    expect(hosted?.rotations).toBe(1);
+
+    // Outside Disruption the line means nothing.
+    const defense = runParser([
+      missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+      clientRewardLine(400),
+    ]);
+    expect(defense?.rotations).toBe(0);
+  });
+
+  it("leaves the host's end of run alone for movement lines", () => {
+    const parser = createArbiParser();
+    parser.feedLine(missionLine(100, "Arbitration: Casta Defense (Ceres)"));
+    parser.feedLine(mtLine(105, "MT_DEFENSE"));
+    parser.feedLine(droneLine(110));
+    const before = parser.activityCount();
+    parser.feedLine(moveLine(120));
+    parser.feedLine(modeStateLine(130, 3));
+    expect(parser.activityCount()).toBe(before);
   });
 });
