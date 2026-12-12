@@ -24,6 +24,11 @@ export const PATH_SPECS = [
     ["e2e/lang-check.spec.ts", "e2e/overlay-lang.spec.ts", "e2e/overlay-lang-windows.spec.ts"],
   ],
   [/^main\.ts$/, ["e2e/startup-fallback.spec.ts"]],
+  // The bell count and the update pill live in the status bar.
+  [
+    /^src\/components\/StatusBar\.svelte$/,
+    ["e2e/notification-history.spec.ts", "e2e/text-scale-layout.spec.ts"],
+  ],
   [/^src\/(views\/StatsView\.svelte|components\/stats\/)/, ["e2e/tracking-performance.spec.ts"]],
   [
     /^src\/modals\/OrderModal\.svelte$/,
@@ -44,12 +49,16 @@ export const PATH_SPECS = [
 // Screenshot comparisons of the whole UI; any markup or style change can move them.
 export const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
 
+// Overlay previews are captured from these: renderer pages plus the preview loader.
+const VISUAL_PATH_RE = /^(renderer\/.+\.(html|js|css)|services\/overlayPreview\.ts)$/;
+
 // Changes here reach every window, so nothing short of the full suite covers them.
 const FULL_SUITE_PATTERNS = [
   /^package\.json$/,
   /^pnpm-lock\.yaml$/,
   /^pnpm-workspace\.yaml$/,
   /^playwright\.config\.ts$/,
+  /^src\/lib\/ipc\.ts$/,
   /^vite\.config\.mjs$/,
   /^tsconfig[^/]*\.json$/,
   /^preload[^/]*\.ts$/,
@@ -163,6 +172,22 @@ export function specKeywords(spec) {
 const IMPORT_RE =
   /(?:import|export)\s[^"']*?from\s+["'](\.{1,2}\/[^"']+)["']|import\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
 const IMPORT_EXTENSIONS = ["", ".ts", ".js", ".mjs", ".cjs", ".json", "/index.ts"];
+// TypeScript resolves "./x.js" to x.ts, so a specifier may name a file that is not on disk.
+const TS_EXTENSION_SWAPS = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
+
+function importCandidates(target) {
+  const candidates = IMPORT_EXTENSIONS.map((ext) => target + ext);
+  const written = /\.(?:js|jsx|mjs|cjs)$/.exec(target)?.[0];
+  for (const swap of TS_EXTENSION_SWAPS[written] ?? []) {
+    candidates.push(target.slice(0, -written.length) + swap);
+  }
+  return candidates;
+}
 
 /** Repo-relative files a spec imports, followed through relative imports. */
 export function importClosure(spec, readFile) {
@@ -174,21 +199,18 @@ export function importClosure(spec, readFile) {
     const source = readFile(file);
     if (source === undefined) continue;
     seen.add(file);
-    if (!/\.(ts|js|mjs|cjs)$/.test(file)) continue;
+    if (!/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(file)) continue;
     for (const match of source.matchAll(IMPORT_RE)) {
       const target = posix.normalize(posix.join(posix.dirname(file), match[1] ?? match[2]));
-      for (const ext of IMPORT_EXTENSIONS) {
-        if (readFile(target + ext) !== undefined) {
-          queue.push(target + ext);
-          break;
-        }
-      }
+      const found = importCandidates(target).find((candidate) => readFile(candidate) !== undefined);
+      if (found) queue.push(found);
     }
   }
   return seen;
 }
 
-const SNAPSHOT_RE = /^e2e\/([^/]+\.spec\.ts)-snapshots\//;
+const SNAPSHOT_RE = /^e2e\/((?:[^/]+\/)*[^/]+\.spec\.ts)-snapshots\//;
+const SPEC_FILE_RE = /^e2e\/(?:.+\/)?[^/]+\.spec\.ts$/;
 const isTestFile = (file) => file.startsWith(`${E2E_DIR}/`) || file.startsWith(FIXTURES_DIR);
 const isLoose = (file) => isTestFile(file) && !/\.spec\.ts$/.test(file);
 const isDoc = (file) => file.startsWith("docs/");
@@ -212,6 +234,19 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
   const appFiles = changedFiles.filter((file) => APP_PATTERNS.some((re) => re.test(file)));
   if (appFiles.length === 0) {
     return { mode: "none", specs: [], reasons: ["no app or e2e files changed"] };
+  }
+
+  // Playwright runs every spec under e2e/, so a spec missing from the list is a stale inventory.
+  const unlisted = appFiles.find(
+    (file) =>
+      SPEC_FILE_RE.test(file) && !specs.includes(file) && typeof readFile(file) === "string",
+  );
+  if (unlisted) {
+    return {
+      mode: "full",
+      specs,
+      reasons: [`${unlisted} is a spec missing from the spec list, so running everything`],
+    };
   }
 
   const changed = new Set(appFiles);
@@ -294,8 +329,8 @@ export function selectSpecs(changedFiles, specs, uncachedRead) {
     return { mode: "none", specs: [], reasons: ["changed fixtures are not used by any spec"] };
   }
   for (const spec of BASELINE_SPECS) add(spec, "baseline");
-  if (appFiles.some((file) => /\.(svelte|css)$/.test(file))) {
-    for (const spec of VISUAL_SPECS) add(spec, "markup or styles changed");
+  if (appFiles.some((file) => /\.(svelte|css)$/.test(file) || VISUAL_PATH_RE.test(file))) {
+    for (const spec of VISUAL_SPECS) add(spec, "markup, styles or overlay pages changed");
   }
 
   if (selected.size >= FULL_SUITE_THRESHOLD) {
@@ -419,11 +454,16 @@ function changedFiles({ base, pushRefs, pushRemote }) {
   return { files: [...files], ranges };
 }
 
-function listSpecs() {
-  return readdirSync(join(REPO_ROOT, E2E_DIR))
-    .filter((name) => name.endsWith(".spec.ts"))
-    .sort()
-    .map((name) => `${E2E_DIR}/${name}`);
+/** Every spec under e2e/, as Playwright discovers them: recursive, no snapshot folders. */
+function listSpecs(dir = E2E_DIR) {
+  const found = [];
+  for (const entry of readdirSync(join(REPO_ROOT, dir), { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.endsWith("-snapshots")) continue;
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) found.push(...listSpecs(rel));
+    else if (entry.name.endsWith(".spec.ts")) found.push(rel);
+  }
+  return found.sort();
 }
 
 function readRepoFile(file) {

@@ -58,6 +58,10 @@ const SPECS = [
   "e2e/overlay-placement-dialog.spec.ts",
   "e2e/overlay-customization.spec.ts",
   "e2e/docs-links.spec.ts",
+  "e2e/notification-history.spec.ts",
+  "e2e/text-scale-layout.spec.ts",
+  "e2e/overlay-opacity.spec.ts",
+  "e2e/sub/nested.spec.ts",
 ];
 
 const FILES: Record<string, string> = {
@@ -89,7 +93,13 @@ describe("e2e-affected spec selection", () => {
   });
 
   it("runs the full suite for files every window loads", () => {
-    for (const file of ["package.json", "preload.ts", "src/App.svelte", "playwright.config.ts"]) {
+    for (const file of [
+      "package.json",
+      "preload.ts",
+      "src/App.svelte",
+      "playwright.config.ts",
+      "src/lib/ipc.ts",
+    ]) {
       expect(selectSpecs([file], SPECS, read).mode, file).toBe("full");
     }
   });
@@ -238,18 +248,110 @@ describe("e2e-affected spec selection", () => {
     }
   });
 
+  it("sends the status bar to the notification history and text scale specs", () => {
+    const plan = selectSpecs(["src/components/StatusBar.svelte"], SPECS, read);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining(["e2e/notification-history.spec.ts", "e2e/text-scale-layout.spec.ts"]),
+    );
+  });
+
+  it("follows a .js import specifier to the .ts file it resolves to", () => {
+    const graph: Record<string, string> = {
+      "e2e/overlay-opacity.spec.ts": 'import { x } from "../src/config/themeDefaults";\n',
+      "src/config/themeDefaults.ts": 'import { derive } from "../lib/theme/derive.js";\n',
+      "src/lib/theme/derive.ts": "export const derive = 1;\n",
+    };
+    const readGraph = (file: string) => (file in graph ? graph[file] : undefined);
+    const plan = selectSpecs(["src/lib/theme/derive.ts"], SPECS, readGraph);
+    expect(plan.specs).toContain("e2e/overlay-opacity.spec.ts");
+    expect(plan.reasons).toContain("e2e/overlay-opacity.spec.ts: imports src/lib/theme/derive.ts");
+  });
+
+  it("maps .mjs and .cjs specifiers to .mts and .cts, and prefers a real .js file", () => {
+    const graph: Record<string, string> = {
+      "e2e/overlay-opacity.spec.ts":
+        'import a from "../src/a.mjs"; import b from "../src/b.cjs"; import c from "../src/c.js";',
+      "src/a.mts": "",
+      "src/b.cts": "",
+      "src/c.js": "",
+      "src/c.ts": "",
+    };
+    const readGraph = (file: string) => (file in graph ? graph[file] : undefined);
+    for (const file of ["src/a.mts", "src/b.cts", "src/c.js"]) {
+      expect(selectSpecs([file], SPECS, readGraph).specs, file).toContain(
+        "e2e/overlay-opacity.spec.ts",
+      );
+    }
+  });
+
+  it("still follows extensionless import chains", () => {
+    const graph: Record<string, string> = {
+      "e2e/overlay-opacity.spec.ts": 'import { a } from "../src/config/themeDefaults";\n',
+      "src/config/themeDefaults.ts": 'import { b } from "../lib/theme/derive";\n',
+      "src/lib/theme/derive.ts": "export const b = 1;\n",
+    };
+    const readGraph = (file: string) => (file in graph ? graph[file] : undefined);
+    const plan = selectSpecs(["src/lib/theme/derive.ts"], SPECS, readGraph);
+    expect(plan.specs).toContain("e2e/overlay-opacity.spec.ts");
+  });
+
+  it("sends renderer overlay files to the visual baselines", () => {
+    // visual-baselines captures rivenLeft, arbiSummary and tradeNotification previews.
+    for (const file of [
+      "renderer/riven-overlay.html",
+      "renderer/riven-overlay.js",
+      "renderer/riven-overlay.css",
+      "renderer/arbi-overlay.html",
+      "renderer/arbi-overlay.js",
+      "renderer/arbi-overlay.css",
+      "renderer/trade-notification.html",
+      "renderer/trade-notification.js",
+      "renderer/trade-notification.css",
+      "renderer/overlay-theme.js",
+      "services/overlayPreview.ts",
+    ]) {
+      expect(selectSpecs([file], SPECS, read).specs, file).toContain(
+        "e2e/visual-baselines.spec.ts",
+      );
+    }
+  });
+
+  it("selects a nested spec when it changes, and its snapshots", () => {
+    const plan = selectSpecs(["e2e/sub/nested.spec.ts"], SPECS, read);
+    expect(plan.mode).toBe("some");
+    expect(plan.specs).toContain("e2e/sub/nested.spec.ts");
+    const snap = selectSpecs(["e2e/sub/nested.spec.ts-snapshots/a-win32.png"], SPECS, read);
+    expect(snap.specs).toContain("e2e/sub/nested.spec.ts");
+  });
+
+  it("runs everything for an existing spec missing from the spec list", () => {
+    const withNew = (file: string) => (file === "e2e/sub/new.spec.ts" ? "" : read(file));
+    for (const file of ["e2e/sub/new.spec.ts", "e2e/new.spec.ts"]) {
+      const plan = selectSpecs([file], SPECS, (f) => (f === file ? "" : withNew(f)));
+      expect(plan.mode, file).toBe("full");
+      expect(plan.reasons[0]).toContain(file);
+    }
+  });
+
   it("can select every real spec by keyword, path rule, baseline or visual rule", () => {
     const e2eDir = path.resolve(__dirname, "../../e2e");
+    const discover = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.name === "node_modules" || entry.name.endsWith("-snapshots")) return [];
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return discover(full);
+        return entry.name.endsWith(".spec.ts")
+          ? [path.relative(path.resolve(e2eDir, ".."), full).split(path.sep).join("/")]
+          : [];
+      });
     const targets = new Set([
       ...PATH_SPECS.flatMap(([, targets]) => targets),
       ...BASELINE_SPECS,
       ...VISUAL_SPECS,
     ]);
-    const unreachable = fs
-      .readdirSync(e2eDir)
-      .filter((name) => name.endsWith(".spec.ts"))
-      .map((name) => `e2e/${name}`)
-      .filter((spec) => specKeywords(spec).length === 0 && !targets.has(spec));
+    const unreachable = discover(e2eDir).filter(
+      (spec) => specKeywords(spec).length === 0 && !targets.has(spec),
+    );
     expect(unreachable).toEqual([]);
   });
 
