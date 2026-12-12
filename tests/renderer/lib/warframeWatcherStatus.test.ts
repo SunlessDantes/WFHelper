@@ -108,6 +108,26 @@ describe("watcher status line", () => {
     expect(get(watcher.view)).toMatchObject({ running: true, failed: false });
   });
 
+  it("stops showing a failed Restart once polling sees the watcher running", async () => {
+    const watcher = controller();
+    restart.mockRejectedValue(new Error("Access is denied"));
+    getStatus.mockResolvedValue({ running: false });
+    await watcher.restart();
+    expect(get(watcher.view).failed).toBe(true);
+    getStatus.mockResolvedValue({ running: true });
+    await watcher.refresh();
+    expect(get(watcher.view)).toMatchObject({ running: true, failed: false });
+  });
+
+  it("keeps a failed Restart showing while the watcher is still not running", async () => {
+    const watcher = controller();
+    restart.mockRejectedValue(new Error("Access is denied"));
+    getStatus.mockResolvedValue({ running: false });
+    await watcher.restart();
+    await watcher.refresh();
+    expect(get(watcher.view)).toMatchObject({ running: false, failed: true });
+  });
+
   it("re-reads the status every fifteen seconds until stopped", async () => {
     const watcher = controller();
     getStatus.mockResolvedValue({ running: true });

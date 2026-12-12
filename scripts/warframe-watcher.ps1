@@ -13,10 +13,13 @@ $logFile = [IO.Path]::Combine($logDirectory, 'warframe-watcher.log')
 $logPreviousFile = [IO.Path]::Combine($logDirectory, 'warframe-watcher.old.log')
 $logMaxBytes = 262144
 $heartbeatIntervalSeconds = 30
-# The app restarts a watcher whose heartbeat is older than this, so a holder
-# younger than this is a healthy one and a repeat run need not wait for it.
+# A holder whose heartbeat is younger than this is healthy, so a repeat run need
+# not wait for it. One whose heartbeat is older is stuck once the lock stays held:
+# the repeat run then stops it, but only after checking it is this config's watcher.
 $heartbeatFreshSeconds = 120
 $mutexWaitMs = 20000
+# The wait for the lock after a stuck holder was stopped.
+$replaceWaitMs = 10000
 $hash = [Security.Cryptography.SHA256]::Create()
 try { $key = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($configFile))).Replace('-', '') }
 finally { $hash.Dispose() }
@@ -157,21 +160,87 @@ function Write-Heartbeat {
     }
 }
 
-# True when a watcher of this config's revision is alive: a repeat run from the
-# sign-in task's schedule then has nothing to take over and can leave at once.
-function Test-CurrentWatcherAlive($Revision) {
+# The heartbeat file as @{ pid; revision; ageSeconds }, or $null when it is missing
+# or unreadable. ageSeconds is $null when the timestamp cannot be parsed.
+function Read-Heartbeat {
     try {
         $beat = [IO.File]::ReadAllText($heartbeatFile) | ConvertFrom-Json
-        if ($null -eq $beat -or -not $Revision -or "$($beat.revision)" -ne "$Revision") { return $false }
+        if ($null -eq $beat) { return $null }
+        $age = $null
         $stamp = $beat.timestamp
         if ($stamp -isnot [DateTime]) {
             $parsedStamp = [DateTime]::MinValue
             $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
-            if (-not [DateTime]::TryParse("$stamp", [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsedStamp)) { return $false }
-            $stamp = $parsedStamp
+            if ([DateTime]::TryParse("$stamp", [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsedStamp)) { $stamp = $parsedStamp } else { $stamp = $null }
         }
-        return [Math]::Abs(([DateTime]::UtcNow - $stamp.ToUniversalTime()).TotalSeconds) -le $heartbeatFreshSeconds
-    } catch { return $false }
+        if ($null -ne $stamp) { $age = ([DateTime]::UtcNow - $stamp.ToUniversalTime()).TotalSeconds }
+        return @{ pid = $beat.pid; revision = "$($beat.revision)"; ageSeconds = $age }
+    } catch { return $null }
+}
+
+# True when a watcher of this config's revision is alive: a repeat run from the
+# sign-in task's schedule then has nothing to take over and can leave at once.
+function Test-CurrentWatcherAlive($Revision) {
+    $beat = Read-Heartbeat
+    if ($null -eq $beat -or -not $Revision -or $beat.revision -ne "$Revision" -or $null -eq $beat.ageSeconds) { return $false }
+    return [Math]::Abs($beat.ageSeconds) -le $heartbeatFreshSeconds
+}
+
+# Whether $ProcessId is a watcher for this config: a powershell.exe whose command
+# line names this script and this config file (compared without regard to case).
+# Returns @{ verified; reason }; any doubt, including an unreadable process, is not verified.
+function Test-WatcherProcess([int]$ProcessId) {
+    try {
+        $found = @(Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -Property ProcessId,Name,CommandLine -OperationTimeoutSec 5)
+    } catch { return @{ verified = $false; reason = "its process could not be read: $($_.Exception.Message)" } }
+    if ($found.Count -eq 0) { return @{ verified = $false; reason = 'no such process is running' } }
+    $name = "$($found[0].Name)"
+    $line = "$($found[0].CommandLine)"
+    if (-not [String]::Equals($name, 'powershell.exe', [StringComparison]::OrdinalIgnoreCase)) {
+        return @{ verified = $false; reason = "it is $name, not powershell.exe" }
+    }
+    if ($line.IndexOf('warframe-watcher.ps1', [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        return @{ verified = $false; reason = 'its command line does not name warframe-watcher.ps1' }
+    }
+    if ($line.IndexOf($configFile, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        return @{ verified = $false; reason = 'its command line does not name this config file' }
+    }
+    return @{ verified = $true; reason = '' }
+}
+
+# Called once the lock stayed held for the whole wait. Stops the holder only when its
+# heartbeat is stale and it is verified to be a watcher for this config, and says
+# whether the lock is worth waiting for again: 'stopped', 'alive' (a fresh heartbeat,
+# so a healthy or slow holder that is left alone) or 'gave-up' (nothing was stopped).
+function Stop-StuckWatcher {
+    $beat = Read-Heartbeat
+    if ($null -ne $beat -and $null -ne $beat.ageSeconds -and [Math]::Abs($beat.ageSeconds) -le $heartbeatFreshSeconds) {
+        Write-WatcherLog "the holder's heartbeat is $([int]$beat.ageSeconds) s old, so it is not stuck; leaving it alone"
+        return 'alive'
+    }
+    if ($null -eq $beat) {
+        Write-WatcherLog 'gave up: the holder has no readable heartbeat, so it cannot be identified; nothing was stopped'
+        return 'gave-up'
+    }
+    $ageText = if ($null -eq $beat.ageSeconds) { 'unreadable' } else { "$([int][Math]::Abs($beat.ageSeconds)) s old" }
+    $holderPid = 0
+    if (-not [int]::TryParse("$($beat.pid)", [ref]$holderPid) -or $holderPid -le 0 -or $holderPid -eq $PID) {
+        Write-WatcherLog "gave up: the holder's heartbeat ($ageText) names no usable process id; nothing was stopped"
+        return 'gave-up'
+    }
+    $check = Test-WatcherProcess $holderPid
+    if (-not $check.verified) {
+        Write-WatcherLog "gave up: process $holderPid named by the stale heartbeat ($ageText) is not a watcher for this config ($($check.reason)); nothing was stopped"
+        return 'gave-up'
+    }
+    Write-WatcherLog "the holder, process $holderPid, is a watcher for this config and its heartbeat is stale ($ageText); stopping it"
+    try {
+        Stop-Process -Id $holderPid -Force -ErrorAction Stop
+    } catch {
+        Write-WatcherLog "gave up: process $holderPid could not be stopped: $($_.Exception.Message)"
+        return 'gave-up'
+    }
+    return 'stopped'
 }
 
 function Enter-WatcherMutex([int]$Milliseconds) {
@@ -202,7 +271,9 @@ try {
     # The sign-in task also runs this script on a schedule. Another holder of the
     # same revision with a fresh heartbeat is a healthy watcher, so that run leaves
     # at once. Any other holder is one retiring after an update (older revision) or
-    # one that has not written its first heartbeat, so wait for it to let go.
+    # one that has not written its first heartbeat, so wait for it to let go. A holder
+    # that is still there after the wait with a stale heartbeat is stuck: it is stopped
+    # if it is verified to be this config's watcher (exit 2 when that cannot be done).
     $ownsMutex = Enter-WatcherMutex 0
     if (-not $ownsMutex) {
         if (Test-CurrentWatcherAlive $startRevision) {
@@ -213,11 +284,28 @@ try {
         $waitStart = [DateTime]::UtcNow
         $ownsMutex = Enter-WatcherMutex $mutexWaitMs
         $waited = [int]([DateTime]::UtcNow - $waitStart).TotalMilliseconds
-        if (-not $ownsMutex) {
-            Write-WatcherLog "exit: the other watcher still holds the lock after $waited ms"
-            exit 0
+        if ($ownsMutex) {
+            Write-WatcherLog "took over the lock after $waited ms"
+        } else {
+            Write-WatcherLog "the other watcher still holds the lock after $waited ms"
+            $outcome = Stop-StuckWatcher
+            if ($outcome -eq 'alive') {
+                Write-WatcherLog 'exit: the other watcher still holds the lock but its heartbeat is fresh'
+                exit 0
+            }
+            if ($outcome -ne 'stopped') {
+                Write-WatcherLog 'exit: the other watcher holds the lock and was left running'
+                exit 2
+            }
+            $waitStart = [DateTime]::UtcNow
+            $ownsMutex = Enter-WatcherMutex $replaceWaitMs
+            $waited = [int]([DateTime]::UtcNow - $waitStart).TotalMilliseconds
+            if (-not $ownsMutex) {
+                Write-WatcherLog "exit: the lock was still held $waited ms after the stuck watcher was stopped"
+                exit 2
+            }
+            Write-WatcherLog "replaced the stuck watcher; took over the lock after $waited ms"
         }
-        Write-WatcherLog "took over the lock after $waited ms"
     }
     $sessionId = (Get-Process -Id $PID -ErrorAction Stop).SessionId
     # Known before the first heartbeat, which carries it for repeat runs to compare.

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const windowsTest = process.platform === "win32" ? it : it.skip;
 const watcher = path.resolve("scripts/warframe-watcher.ps1");
@@ -27,26 +27,57 @@ interface WatcherRun {
   log: string;
   previousLog: string | null;
   elapsedMs: number;
+  /** Whether the process holding the mutex was still running when the watcher ended. */
+  holderAlive: boolean | null;
+  holderPid: number | null;
 }
 
 interface RunOptions {
   /** A heartbeat file already on disk, as another watcher would have written it. */
-  heartbeat?: { revision: string; ageSeconds: number };
+  heartbeat?: { revision: string; ageSeconds: number; pid?: number | "holder" };
   /** Another process holds the watcher's mutex this many seconds. */
   holdMutexSeconds?: number;
+  /** The holder runs a script file named warframe-watcher.ps1 with this config path on
+   *  its command line, as a real watcher does. Otherwise it is a plain script. */
+  holderIsWatcher?: boolean;
+  /** How long the watcher run may take. */
+  timeoutMs?: number;
 }
+
+/** Spawned processes not yet stopped, so a failing test never leaves one behind. */
+const spawned = new Set<{ kill: () => void }>();
+afterEach(() => {
+  for (const child of spawned) child.kill();
+  spawned.clear();
+});
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const sleepSync = (ms: number): void =>
   void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** A second process owning the mutex: the watcher's own thread would re-enter it. */
-function holdMutex(dir: string, configPath: string, seconds: number): () => void {
+function holdMutex(
+  dir: string,
+  configPath: string,
+  seconds: number,
+  asWatcher: boolean,
+): { pid: number; stop: () => void } {
   const ready = path.join(dir, "holder-ready");
-  const holder = path.join(dir, "holder.ps1");
+  const holderDir = asWatcher ? path.join(dir, "holder-bin") : dir;
+  fs.mkdirSync(holderDir, { recursive: true });
+  const holder = path.join(holderDir, asWatcher ? "warframe-watcher.ps1" : "holder.ps1");
   fs.writeFileSync(
     holder,
     String.raw`
-param([string]$ConfigPath, [string]$Ready, [int]$Seconds)
+param([Parameter(Mandatory = $true)][string]$ConfigPath, [string]$Ready, [int]$Seconds)
 $hash = [Security.Cryptography.SHA256]::Create()
 $key = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($ConfigPath)))).Replace('-', '')
 $mutex = New-Object Threading.Mutex($false, "Local\WFHelperWarframeWatcher-$key")
@@ -65,22 +96,28 @@ $mutex.ReleaseMutex()
       "Bypass",
       "-File",
       holder,
+      "-ConfigPath",
       configPath,
+      "-Ready",
       ready,
+      "-Seconds",
       String(seconds),
     ],
     { windowsHide: true, stdio: "ignore" },
   );
+  const handle = { kill: () => void child.kill() };
+  spawned.add(handle);
   for (let waited = 0; !fs.existsSync(ready); waited += 50) {
     if (waited > 15_000) throw new Error("the mutex holder never started");
     sleepSync(50);
   }
-  return () => void child.kill();
+  return { pid: child.pid!, stop: handle.kill };
 }
 
 function runWatcher(scene: string, options: RunOptions = {}): WatcherRun {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-watcher-test-"));
-  let releaseHolder = (): void => {};
+  let holder: { pid: number; stop: () => void } | null = null;
+  let holderAlive: boolean | null = null;
   try {
     const executable = path.join(dir, "fixture.exe");
     const configPath = path.join(dir, "watcher.json");
@@ -103,11 +140,20 @@ function runWatcher(scene: string, options: RunOptions = {}): WatcherRun {
     if (scene !== "missing-config") {
       fs.writeFileSync(configPath, scene.includes("invalid") ? "{" : JSON.stringify(config));
     }
+    if (options.holdMutexSeconds) {
+      holder = holdMutex(
+        dir,
+        configPath,
+        options.holdMutexSeconds,
+        options.holderIsWatcher ?? false,
+      );
+    }
     if (options.heartbeat) {
+      const beatPid = options.heartbeat.pid === "holder" ? holder!.pid : options.heartbeat.pid;
       fs.writeFileSync(
         heartbeatPath,
         JSON.stringify({
-          pid: 4242,
+          pid: beatPid ?? 4242,
           revision: options.heartbeat.revision,
           timestamp: new Date(Date.now() - options.heartbeat.ageSeconds * 1000).toISOString(),
         }),
@@ -120,17 +166,24 @@ function runWatcher(scene: string, options: RunOptions = {}): WatcherRun {
     }
     // A file where the log folder belongs: every log write fails.
     if (scene === "log-blocked") fs.writeFileSync(logDir, "not a folder");
-    if (options.holdMutexSeconds) {
-      releaseHolder = holdMutex(dir, configPath, options.holdMutexSeconds);
-    }
     fs.writeFileSync(
       fixturePath,
-      JSON.stringify({ scene, config, configPath, resultPath, watcher, executable, heartbeatPath }),
+      JSON.stringify({
+        scene,
+        config,
+        configPath,
+        resultPath,
+        watcher,
+        executable,
+        heartbeatPath,
+        realProcessIds: holder ? [holder.pid] : [],
+      }),
     );
     fs.writeFileSync(
       runner,
       String.raw`
 $fixture = Get-Content -LiteralPath $env:WFH_WATCHER_FIXTURE -Raw | ConvertFrom-Json
+Import-Module CimCmdlets
 $script:steps = 0
 $script:queries = 0
 $script:timeout = $null
@@ -158,6 +211,10 @@ function Get-Process {
 }
 function Get-CimInstance {
     param([Parameter(Position = 0)]$ClassName, $Filter, $Property, $OperationTimeoutSec)
+    # The kill-safety check reads the real command line of the mutex holder.
+    if ($Filter -match '^ProcessId=(\d+)$' -and [int]$Matches[1] -in @($fixture.realProcessIds)) {
+        return CimCmdlets\Get-CimInstance @PSBoundParameters
+    }
     $script:queries++
     $script:timeout = $OperationTimeoutSec
     if ($fixture.scene -eq 'failed-command-line-query') { throw 'WMI unavailable' }
@@ -206,6 +263,7 @@ if ($fixture.scene -eq 'changed-executable') {
 . $fixture.watcher -ConfigPath $fixture.configPath -ExpectedExecutable $fixture.executable
 if ($LASTEXITCODE -eq 1) { exit 1 }
 [IO.File]::WriteAllText($fixture.resultPath, (ConvertTo-Json -InputObject @{ launches = @($script:launches); queries = $script:queries; timeout = $script:timeout; steps = $script:steps; heartbeats = @($script:heartbeats); heartbeatLeft = [IO.File]::Exists($fixture.heartbeatPath) } -Compress))
+if ($LASTEXITCODE -eq 2) { exit 2 }
 `,
     );
     const started = Date.now();
@@ -214,12 +272,13 @@ if ($LASTEXITCODE -eq 1) { exit 1 }
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", runner],
       {
         windowsHide: true,
-        timeout: 15_000,
+        timeout: options.timeoutMs ?? 15_000,
         encoding: "utf8",
         env: { ...process.env, WFH_WATCHER_FIXTURE: fixturePath },
       },
     );
     const elapsedMs = Date.now() - started;
+    if (holder) holderAlive = isAlive(holder.pid);
     if (child.error) throw child.error;
     if (child.stderr) throw new Error(child.stderr);
     const result = fs.existsSync(resultPath)
@@ -236,9 +295,11 @@ if ($LASTEXITCODE -eq 1) { exit 1 }
       log: readText(path.join(logDir, "warframe-watcher.log")) ?? "",
       previousLog: readText(path.join(logDir, "warframe-watcher.old.log")),
       elapsedMs,
+      holderAlive,
+      holderPid: holder?.pid ?? null,
     };
   } finally {
-    releaseHolder();
+    holder?.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -407,6 +468,49 @@ describe("packaged PowerShell watcher behavior", () => {
     expect(result.launches).toHaveLength(1);
     expect(result.elapsedMs).toBeGreaterThan(2000);
   });
+
+  windowsTest(
+    "stops a stuck watcher of this config and takes over from it",
+    () => {
+      const result = runWatcher("absent-app", {
+        holdMutexSeconds: 60,
+        holderIsWatcher: true,
+        heartbeat: { revision: "fixture", ageSeconds: 600, pid: "holder" },
+        timeoutMs: 45_000,
+      });
+      expect(result.status).toBe(0);
+      expect(result.holderAlive).toBe(false);
+      expect(result.log).toContain(`the holder, process ${result.holderPid}, is a watcher`);
+      expect(result.log).toContain("replaced the stuck watcher");
+      expect(result.elapsedMs).toBeGreaterThan(19_000);
+      // The new instance runs as the watcher: its own heartbeat replaced the stale one.
+      const beat = JSON.parse(result.heartbeats[0]!) as { pid: number; revision: string };
+      expect(beat.revision).toBe("fixture");
+      expect(beat.pid).not.toBe(result.holderPid);
+      expect(result.launches).toHaveLength(1);
+    },
+    60_000,
+  );
+
+  windowsTest(
+    "leaves a stale heartbeat's process alone when it is not a watcher for this config",
+    () => {
+      const result = runWatcher("absent-app", {
+        holdMutexSeconds: 60,
+        holderIsWatcher: false,
+        heartbeat: { revision: "fixture", ageSeconds: 600, pid: "holder" },
+        timeoutMs: 45_000,
+      });
+      expect(result.status).toBe(2);
+      expect(result.holderAlive).toBe(true);
+      expect(result.log).toContain("is not a watcher for this config");
+      expect(result.log).toContain("nothing was stopped");
+      expect(result.log).not.toContain("replaced the stuck watcher");
+      expect(result.launches).toEqual([]);
+      expect(result.heartbeats).toEqual([]);
+    },
+    60_000,
+  );
 
   windowsTest("reads each Warframe process command line once", () => {
     expect(runWatcher("applet-only").queries).toBe(1);

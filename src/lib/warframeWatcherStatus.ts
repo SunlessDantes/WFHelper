@@ -44,7 +44,9 @@ export function createWatcherStatus(deps: WatcherStatusDeps): {
 
   async function refresh(): Promise<void> {
     try {
-      set({ running: (await deps.getStatus()).running });
+      const { running } = await deps.getStatus();
+      // A watcher seen running means the last Restart no longer matters.
+      set(running ? { running, failed: false } : { running });
     } catch {
       set({ running: null });
     }

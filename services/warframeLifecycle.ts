@@ -266,7 +266,10 @@ async function checkWatcherHealth(): Promise<void> {
 }
 
 /** Starts the watcher the way enabling the setting does. A healthy watcher of the
- *  same revision makes the new run leave at once, so this is safe when it still runs. */
+ *  same revision makes the new run leave at once, so this is safe when it still runs.
+ *  A holder whose heartbeat went stale is stopped by the new run, which takes over,
+ *  but only when it is verified to be this config's watcher; otherwise the new run
+ *  exits with code 2 and leaves it alone, so a start can still end with no watcher. */
 export function restartWarframeWatcher(): Promise<void> {
   const result = queue.then(async () => {
     if (!enabled) throw new Error("Warframe automatic launch is turned off");
