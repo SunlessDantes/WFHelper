@@ -1,7 +1,7 @@
 import type { MessageKey } from "../i18n.js";
 import type { RewardMark } from "./rewardNeed.js";
 
-export interface RewardLegendEntry {
+interface RewardLegendEntry {
   /** The mark a reward icon carries; null is the plain, unhighlighted icon. */
   mark: RewardMark;
   labelKey: MessageKey;
