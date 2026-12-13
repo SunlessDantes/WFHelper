@@ -983,6 +983,7 @@ export interface IpcEventMap {
   "mission-rewards-updated": MissionRewardsPayload;
   "warframe-ui-scale-updated": number | null;
   "riven-similar-auctions": boolean;
+  "overlays-enabled-updated": boolean;
   "notification-history-added": NotificationEntry;
   "notification-sound-play": import("../../config/shared/notificationSound.js").NotificationSoundPlayback;
   "market-alerts:changed": undefined;

@@ -3046,5 +3046,15 @@
   "missions.comparedWith": "Compared with your inventory from {time}",
   "missions.column.plat": "Plat",
   "missions.platValueHint": "The warframe.market prices of everything received, added up",
-  "missions.ducatValueHint": "The ducat values of everything received, added up"
+  "missions.ducatValueHint": "The ducat values of everything received, added up",
+  "settings.overlaysToggleHotkeyEnabled": "Enable toggle all overlays hotkey",
+  "settings.overlaysToggleHotkeyHint": "Turns every in-game overlay on or off without changing your individual overlay checkboxes.",
+  "settings.overlaysToggleHotkey": "Toggle all overlays",
+  "settings.overlaysToggleHotkeyPlaceholder": "Click and press a key (e.g. F10)",
+  "titlebar.overlayOn": "Overlay ON",
+  "titlebar.overlayOff": "Overlay OFF",
+  "titlebar.tooltip.overlayOn": "Overlays enabled (press {hotkey} or click to turn off)",
+  "titlebar.tooltip.overlayOff": "Overlays disabled (press {hotkey} or click to turn on)",
+  "titlebar.tooltip.overlayOnNoHotkey": "Overlays enabled (click to turn off)",
+  "titlebar.tooltip.overlayOffNoHotkey": "Overlays disabled (click to turn on)"
 }

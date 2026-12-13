@@ -8,6 +8,7 @@
   import { useInterval } from "../lib/timers.js";
   import { APP_LOGO_URL } from "../lib/assetUrls.js";
   import WfmStatusPill from "./market/WfmStatusPill.svelte";
+  import OverlayTogglePill from "./titlebar/OverlayTogglePill.svelte";
   import { themeSettings } from "../stores/theme.js";
   import { DEFAULT_APP_NAME } from "../config/themeDefaults.js";
   import type { HelperStatus } from "../types/ipc.js";
@@ -254,7 +255,8 @@
     {/if}
   </div>
   <!-- ml-auto, because justify-between centres a third child. -->
-  <div class="app-region-no-drag ml-auto flex items-center pr-2">
+  <div class="app-region-no-drag ml-auto flex items-center gap-1.5 pr-2">
+    <OverlayTogglePill />
     <WfmStatusPill />
   </div>
   <div class="app-region-no-drag flex">

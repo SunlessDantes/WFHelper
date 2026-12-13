@@ -115,6 +115,10 @@ const eventApiMap: Record<
     ),
   "riven-similar-auctions": (cb) =>
     window.api.onRivenSimilarAuctions(cb as (shown: IpcEventMap["riven-similar-auctions"]) => void),
+  "overlays-enabled-updated": (cb) =>
+    window.api.onOverlaysEnabledUpdated(
+      cb as (enabled: IpcEventMap["overlays-enabled-updated"]) => void,
+    ),
   "notification-history-added": (cb) =>
     window.api.onNotificationHistoryAdded(
       cb as (entry: IpcEventMap["notification-history-added"]) => void,

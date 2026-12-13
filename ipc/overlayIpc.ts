@@ -62,6 +62,7 @@ import {
   OVERLAY_THEME_UPDATED,
   OVERLAY_DRAG_MOVE,
   OVERLAY_READY,
+  OVERLAYS_ENABLED_UPDATED,
   OVERLAY_PLACEMENT_LAYOUT,
   OVERLAY_SAVE_PLACEMENT,
   OVERLAY_SAVE_SCALE,
@@ -264,12 +265,33 @@ function pushOverlayMessages(): void {
 // Compared with what the windows were last sent, not with the settings before a
 // save: a riven panel flip can land while an earlier settings save is queued.
 let sharedRivenSimilarAuctions = true;
+let sharedOverlaysEnabled = true;
 
 function shareRivenSimilarAuctions(): void {
   const shown = ctx.overlaySettings.rivenSimilarAuctionsShown !== false;
   sharedRivenSimilarAuctions = shown;
   rivenOverlayIpc.forEachRivenWindow((win) => win.webContents.send(RIVEN_SIMILAR_AUCTIONS, shown));
   broadcastToRenderers(RIVEN_SIMILAR_AUCTIONS, shown);
+}
+
+function shareOverlaysEnabled(): void {
+  const enabled = ctx.overlaySettings.overlaysEnabled !== false;
+  sharedOverlaysEnabled = enabled;
+  broadcastToRenderers(OVERLAYS_ENABLED_UPDATED, enabled);
+}
+
+async function toggleOverlaysEnabled(source = "hotkey"): Promise<void> {
+  const previousSettings = ctx.overlaySettings;
+  const next = previousSettings.overlaysEnabled === false;
+  try {
+    await settingsController.setOverlaySettingsWithLifecycle({ overlaysEnabled: next });
+  } catch (err) {
+    log.warn("[OverlaysToggle] save failed:", String(err));
+    return;
+  }
+  applyOverlayAvailabilitySettings(previousSettings);
+  shareOverlaysEnabled();
+  log.info(`[OverlaysToggle] enabled=${next} source=${source}`);
 }
 
 function onRelicRewardTrigger(source = "manual", stalenessMs = 0): void {
@@ -294,6 +316,9 @@ const settingsController = createOverlaySettingsController({
   onRelicRewardTrigger,
   onToggleOverlayInteractionMode: toggleOverlayInteractionMode,
   onRivenRescanTrigger: rivenOverlayIpc.onRivenManualRescan,
+  onOverlaysToggleTrigger: (source) => {
+    void toggleOverlaysEnabled(source);
+  },
   configureWarframeLifecycle,
 });
 
@@ -376,21 +401,35 @@ function moveInteractiveOverlayWindow(sender: WebContents, rawDelta: unknown): v
 
 function register(): void {
   sharedRivenSimilarAuctions = ctx.overlaySettings.rivenSimilarAuctionsShown !== false;
+  sharedOverlaysEnabled = ctx.overlaySettings.overlaysEnabled !== false;
   if (process.platform === "win32") {
     // The game-only keyboard hook stops matching once an overlay takes focus.
     const attachInteractionShortcut = (win: BrowserWindow) => {
       win.webContents.on("before-input-event", (event, input) => {
+        if (!win.isFocused() || input.type !== "keyDown" || input.isAutoRepeat) return;
+        const isInteractiveOverlay =
+          win === ctx.overlayWindow ||
+          win === ctx.plannerOverlayWindow ||
+          isRivenOverlayWindow(win);
+        const isAnyOverlay =
+          isInteractiveOverlay ||
+          arbiOverlayIpc.isArbiSummaryWindow(win) ||
+          win === ctx.tradeNotificationWindow;
+        if (!isAnyOverlay) return;
         if (
-          !win.isFocused() ||
+          ctx.overlaySettings.overlaysToggleHotkeyEnabled &&
+          matchesAcceleratorInput(ctx.overlaySettings.overlaysToggleHotkey, input)
+        ) {
+          event.preventDefault();
+          void toggleOverlaysEnabled("overlay-keyboard");
+          return;
+        }
+        if (
+          !isInteractiveOverlay ||
           !ctx.overlaySettings.interactionHotkeyEnabled ||
-          input.type !== "keyDown" ||
-          input.isAutoRepeat ||
-          (win !== ctx.overlayWindow &&
-            win !== ctx.plannerOverlayWindow &&
-            !isRivenOverlayWindow(win))
+          !matchesAcceleratorInput(ctx.overlaySettings.interactionHotkey, input)
         )
           return;
-        if (!matchesAcceleratorInput(ctx.overlaySettings.interactionHotkey, input)) return;
         event.preventDefault();
         toggleOverlayInteractionMode("overlay-keyboard");
       });
@@ -502,6 +541,9 @@ function register(): void {
       rivenOverlayIpc.positionRivenOverlayWindows();
       if ((settings.rivenSimilarAuctionsShown !== false) !== sharedRivenSimilarAuctions) {
         shareRivenSimilarAuctions();
+      }
+      if ((settings.overlaysEnabled !== false) !== sharedOverlaysEnabled) {
+        shareOverlaysEnabled();
       }
       if (importsLayouts) overlayEditor.refresh();
       return settings;

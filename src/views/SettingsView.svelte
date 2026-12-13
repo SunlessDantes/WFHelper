@@ -326,6 +326,9 @@
     "interactionHotkey",
     "rivenRescanHotkeyEnabled",
     "rivenRescanHotkey",
+    "overlaysEnabled",
+    "overlaysToggleHotkeyEnabled",
+    "overlaysToggleHotkey",
     "linuxOverlaysInteractive",
   ] as const;
 
@@ -406,6 +409,16 @@
       enabledAttrs: { dataSetting: "riven-rescan-hotkey-enabled" },
       attrs: { dataSetting: "riven-rescan-hotkey" },
     },
+    {
+      enabledKey: "overlaysToggleHotkeyEnabled",
+      field: "overlaysToggleHotkey",
+      enabledLabelKey: "settings.overlaysToggleHotkeyEnabled",
+      labelKey: "settings.overlaysToggleHotkey",
+      placeholderKey: "settings.overlaysToggleHotkeyPlaceholder",
+      hintKey: "settings.overlaysToggleHotkeyHint",
+      enabledAttrs: { dataSetting: "overlays-toggle-hotkey-enabled" },
+      attrs: { dataSetting: "overlays-toggle-hotkey" },
+    },
   ];
 
   // A missing key takes its declared default; coercing absence to false silently disables hotkeys. A hotkey cleared to "" is absence too.
@@ -437,6 +450,12 @@
   $: followSimilarAuctions($overlaySettings.rivenSimilarAuctionsShown);
   function followSimilarAuctions(shown: boolean): void {
     form.rivenSimilarAuctionsShown = shown;
+  }
+
+  // The titlebar pill and global hotkey flip overlaysEnabled outside Settings, so mirror it.
+  $: followOverlaysEnabled($overlaySettings.overlaysEnabled);
+  function followOverlaysEnabled(enabled: boolean): void {
+    form.overlaysEnabled = enabled !== false;
   }
 
   // Live updates arrive via the warframe-ui-scale-updated push whenever the game saves EE.cfg.
@@ -664,7 +683,12 @@
     return parts.join("+");
   }
 
-  type HotkeyField = "hotkey" | "interactionHotkey" | "rivenRescanHotkey" | "tradeRepHotkey";
+  type HotkeyField =
+    | "hotkey"
+    | "interactionHotkey"
+    | "rivenRescanHotkey"
+    | "overlaysToggleHotkey"
+    | "tradeRepHotkey";
 
   function recordHotkey(field: HotkeyField, e: KeyboardEvent): void {
     const accel = captureAccelerator(e);

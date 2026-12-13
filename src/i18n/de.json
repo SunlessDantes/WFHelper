@@ -3026,5 +3026,15 @@
   "missions.comparedWith": "Verglichen mit deinem Inventar von {time}",
   "missions.column.plat": "Platin",
   "missions.platValueHint": "Die warframe.market-Preise aller erhaltenen Gegenstände, zusammengerechnet",
-  "missions.ducatValueHint": "Die Dukatenwerte aller erhaltenen Gegenstände, zusammengerechnet"
+  "missions.ducatValueHint": "Die Dukatenwerte aller erhaltenen Gegenstände, zusammengerechnet",
+  "settings.overlaysToggleHotkeyEnabled": "Hotkey für alle Overlays aktivieren",
+  "settings.overlaysToggleHotkeyHint": "Schaltet alle In-Game-Overlays ein oder aus, ohne einzelne Overlay-Haken zu ändern.",
+  "settings.overlaysToggleHotkey": "Alle Overlays umschalten",
+  "settings.overlaysToggleHotkeyPlaceholder": "Klicken und Taste drücken (z. B. F10)",
+  "titlebar.overlayOn": "Overlay AN",
+  "titlebar.overlayOff": "Overlay AUS",
+  "titlebar.tooltip.overlayOn": "Overlays aktiviert ({hotkey} drücken oder klicken zum Ausschalten)",
+  "titlebar.tooltip.overlayOff": "Overlays deaktiviert ({hotkey} drücken oder klicken zum Einschalten)",
+  "titlebar.tooltip.overlayOnNoHotkey": "Overlays aktiviert (klicken zum Ausschalten)",
+  "titlebar.tooltip.overlayOffNoHotkey": "Overlays deaktiviert (klicken zum Einschalten)"
 }

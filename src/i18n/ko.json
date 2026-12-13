@@ -2807,5 +2807,15 @@
   "missions.comparedWith": "{time} 인벤토리와 비교",
   "missions.column.plat": "플",
   "missions.platValueHint": "받은 모든 아이템의 warframe.market 가격 합계",
-  "missions.ducatValueHint": "받은 모든 아이템의 두캇 가치 합계"
+  "missions.ducatValueHint": "받은 모든 아이템의 두캇 가치 합계",
+  "settings.overlaysToggleHotkeyEnabled": "모든 오버레이 전환 단축키 사용",
+  "settings.overlaysToggleHotkeyHint": "개별 오버레이 체크박스를 바꾸지 않고 모든 게임 내 오버레이를 켜거나 끕니다.",
+  "settings.overlaysToggleHotkey": "모든 오버레이 전환",
+  "settings.overlaysToggleHotkeyPlaceholder": "클릭 후 키를 누르세요 (예: F10)",
+  "titlebar.overlayOn": "오버레이 켜짐",
+  "titlebar.overlayOff": "오버레이 꺼짐",
+  "titlebar.tooltip.overlayOn": "오버레이 켜짐 ({hotkey} 키를 누르거나 클릭하여 끄기)",
+  "titlebar.tooltip.overlayOff": "오버레이 꺼짐 ({hotkey} 키를 누르거나 클릭하여 켜기)",
+  "titlebar.tooltip.overlayOnNoHotkey": "오버레이 켜짐 (클릭하여 끄기)",
+  "titlebar.tooltip.overlayOffNoHotkey": "오버레이 꺼짐 (클릭하여 켜기)"
 }

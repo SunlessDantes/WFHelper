@@ -54,6 +54,9 @@ export interface OverlaySettings {
   interactionHotkey: string;
   rivenRescanHotkeyEnabled: boolean;
   rivenRescanHotkey: string;
+  overlaysEnabled: boolean;
+  overlaysToggleHotkeyEnabled: boolean;
+  overlaysToggleHotkey: string;
   worldNotificationsEnabled: boolean;
   cycleAlerts: CycleAlerts;
   cycleAlertMinutesBefore: number;
@@ -142,6 +145,9 @@ export const OVERLAY_SETTINGS_DEFAULTS = Object.freeze({
   interactionHotkey: "F7",
   rivenRescanHotkeyEnabled: true,
   rivenRescanHotkey: "F6",
+  overlaysEnabled: true,
+  overlaysToggleHotkeyEnabled: true,
+  overlaysToggleHotkey: "F10",
   worldNotificationsEnabled: true,
   cycleAlerts: Object.freeze({
     earth: false,
@@ -207,11 +213,14 @@ type OverlayToggleKey =
   | "rivenOverlayEnabled"
   | "arbiSummaryOverlayEnabled";
 
-type OverlayToggleSettings = Partial<Pick<OverlaySettings, OverlayToggleKey>> | null | undefined;
+type OverlayToggleSettings =
+  | Partial<Pick<OverlaySettings, OverlayToggleKey | "overlaysEnabled">>
+  | null
+  | undefined;
 
-/** Unset -> on; only an explicit `false` disables the overlay. */
+/** Unset -> on; explicit false on the master switch or individual toggle disables the overlay. */
 function isOverlayToggleEnabled(settings: OverlayToggleSettings, key: OverlayToggleKey): boolean {
-  return settings?.[key] !== false;
+  return settings?.overlaysEnabled !== false && settings?.[key] !== false;
 }
 
 export const isRelicRewardsOverlayEnabled = (s: OverlayToggleSettings) =>

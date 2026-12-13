@@ -158,6 +158,7 @@ export const OVERLAY_INTERACTION_MODE = "overlay-interaction-mode";
 export const OVERLAY_CONTENT_VISIBLE = "overlay-content-visible";
 export const OVERLAY_DRAG_MOVE = "overlay-drag-move";
 export const OVERLAY_READY = "overlay-ready";
+export const OVERLAYS_ENABLED_UPDATED = "overlays-enabled-updated";
 
 export const OVERLAY_CLOSE = "overlay-close";
 export const TOGGLE_OVERLAY = "toggle-overlay";

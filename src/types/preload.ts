@@ -285,6 +285,9 @@ export interface PreloadAPI {
   onRivenSimilarAuctions: (
     callback: (shown: IpcEventMap["riven-similar-auctions"]) => void,
   ) => () => void;
+  onOverlaysEnabledUpdated: (
+    callback: (enabled: IpcEventMap["overlays-enabled-updated"]) => void,
+  ) => () => void;
   onArbiOpenRun: (callback: (runId: IpcEventMap["arbi-open-run"]) => void) => () => void;
   getPtRuns: () => Promise<IpcInvokeMap["getPtRuns"]["return"]>;
   refreshPtRuns: () => Promise<IpcInvokeMap["refreshPtRuns"]["return"]>;

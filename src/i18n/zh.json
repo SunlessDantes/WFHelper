@@ -3026,5 +3026,15 @@
   "missions.comparedWith": "对比的是 {time} 的库存",
   "missions.column.plat": "白金",
   "missions.platValueHint": "所有获得物品的 warframe.market 价格总和",
-  "missions.ducatValueHint": "所有获得物品的杜卡德金币价值总和"
+  "missions.ducatValueHint": "所有获得物品的杜卡德金币价值总和",
+  "settings.overlaysToggleHotkeyEnabled": "启用切换所有浮窗快捷键",
+  "settings.overlaysToggleHotkeyHint": "开启或关闭所有游戏内浮窗，不会更改各个浮窗的单独开关。",
+  "settings.overlaysToggleHotkey": "开关所有浮窗",
+  "settings.overlaysToggleHotkeyPlaceholder": "点击并按下按键（例如 F10）",
+  "titlebar.overlayOn": "浮窗 开",
+  "titlebar.overlayOff": "浮窗 关",
+  "titlebar.tooltip.overlayOn": "浮窗已开启（按 {hotkey} 或点击关闭）",
+  "titlebar.tooltip.overlayOff": "浮窗已关闭（按 {hotkey} 或点击开启）",
+  "titlebar.tooltip.overlayOnNoHotkey": "浮窗已开启（点击关闭）",
+  "titlebar.tooltip.overlayOffNoHotkey": "浮窗已关闭（点击开启）"
 }

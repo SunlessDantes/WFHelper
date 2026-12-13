@@ -93,6 +93,9 @@ export function initRendererEvents(): () => void {
     on("riven-similar-auctions", (shown) =>
       overlaySettings.update((settings) => ({ ...settings, rivenSimilarAuctionsShown: shown })),
     ),
+    on("overlays-enabled-updated", (enabled) =>
+      overlaySettings.update((settings) => ({ ...settings, overlaysEnabled: enabled })),
+    ),
 
     on("wfm:notification", (notification) => handleWfmNotification(notification, get(tr))),
 
