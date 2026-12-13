@@ -12,6 +12,7 @@
   export let hidden = 0;
   export let isRankedListingItem = false;
   export let sculpture: AyatanSculpture | null = null;
+  export let ownUserName: string | null = null;
   export let copyWhisper: (entry: OrderBookEntry, side: OrderType) => void | Promise<void>;
   export let openSellerProfile: (entry: OrderBookEntry) => void;
 
@@ -55,13 +56,18 @@
   {:else}
     <div class="grid">
       {#each rows as entry, index (rowKey(entry, index))}
+        {@const isOwn = ownUserName !== null && entry.userName.trim().toLowerCase() === ownUserName}
         <div
           class="grid gap-1.5 border-t border-t-[color-mix(in_oklab,var(--border)_72%,transparent)] px-2 py-1.5 first:border-t-0"
+          class:inventory-orderbook-row-own={isOwn}
+          data-orderbook-own-row={isOwn ? "true" : undefined}
         >
           <div class="inventory-orderbook-row-head">
             <div class="inventory-orderbook-user-block grid min-w-0 gap-0.5">
               <span
-                class="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-text-primary"
+                class="overflow-hidden text-ellipsis whitespace-nowrap text-xs {isOwn
+                  ? 'font-semibold text-accent-bright'
+                  : 'text-text-primary'}"
                 title={entry.userName}
               >
                 {entry.userName}
@@ -149,6 +155,10 @@
     background: var(--danger-bg);
     color: var(--danger);
     border-bottom: 1px solid var(--danger-dim);
+  }
+  .inventory-orderbook-row-own {
+    background: var(--surface-selected);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
   .inventory-orderbook-row-head {
     display: grid;

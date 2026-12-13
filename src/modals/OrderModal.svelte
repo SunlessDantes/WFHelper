@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import { orderModalState, tryLockOrders, unlockOrders } from "../stores/market.js";
   import { subtypeChoicesOf, WFM_ORDER_SUBTYPES } from "../../config/shared/wfmOrders.js";
+  import { clampSellOrderQuantity } from "../../config/shared/orderBookHelpers.js";
   import { invoke, tradeInvoke } from "../lib/ipc.js";
   import { isIpcError } from "../lib/ipcGuards.js";
   import { refreshMarketOrders } from "../lib/marketOrdersSync.js";
@@ -110,8 +111,13 @@
     } else {
       const draftItem = (draft?.item || null) as WfmLookupItem | null;
       orderType = draft?.orderType === "buy" ? "buy" : "sell";
-      platinum = "";
-      quantity = 1;
+      platinum =
+        typeof draft?.platinum === "number" &&
+        Number.isFinite(draft.platinum) &&
+        draft.platinum >= 1
+          ? String(Math.min(99_999, Math.round(draft.platinum)))
+          : "";
+      quantity = clampSellOrderQuantity(draft?.quantity) ?? 1;
       visible = true;
       modRank =
         typeof draft?.modRank === "number" && Number.isFinite(draft.modRank)

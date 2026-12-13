@@ -12,7 +12,7 @@
   import { invoke, send } from "../../lib/ipc.js";
   import { isIpcError as isLookupError } from "../../lib/ipcGuards.js";
   import { useInterval } from "../../lib/timers.js";
-  import { orderModalState } from "../../stores/market.js";
+  import { marketSession, orderModalState } from "../../stores/market.js";
   import {
     clearOrderBookCache,
     fetchItemOrderBookBySlug,
@@ -21,9 +21,16 @@
   } from "../../lib/wfm/orderBook.js";
   import type { InventoryViewItem } from "../../lib/inventoryMarket.js";
   import type { WfmLookupItem, OrderType } from "../../types/market.js";
-  import { normalizeRankFilter, resolveRankedMaxRank } from "../../../config/shared/numeric.js";
+  import { normalizeRankFilter } from "../../../config/shared/numeric.js";
   import { isRankedMarketItem } from "../../../config/shared/wfmExclusions.js";
-  import { formatUnitPlatinum, isActiveOrderStatus } from "../../../config/shared/wfmOrders.js";
+  import { formatUnitPlatinum } from "../../../config/shared/wfmOrders.js";
+  import {
+    clampSellOrderQuantity,
+    filterOrderBookByStatus,
+    lowestIngameSellPrice,
+    resolveOrderBookMaxRank,
+    resolveOrderBookRequestRank,
+  } from "../../../config/shared/orderBookHelpers.js";
   import { ayatanSculptureBySlug } from "../../../config/shared/ayatanEndo.js";
   import { ayatanOrderWhisper } from "../../lib/wfm/ayatanListings.js";
 
@@ -67,10 +74,11 @@
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let stopAgeTick: (() => void) | null = null;
   let nowTimestamp = Date.now();
-  let onlineIngameOnly = true;
+  let inGameOnly = true;
   let sellSort: SideSort = "best";
   let buySort: SideSort = "best";
-  let selectedRank = 0;
+  let selectedRank = "";
+  let maxedOnly = false;
 
   const didItemKeyChange = (() => {
     let previous = "";
@@ -101,9 +109,11 @@
 
   $: isRankedListingItem = isRankedMarketItem(item?.inventoryGroup, item?.name, item?.marketSlug);
   $: itemRankValue = normalizeRankFilter(item?.rank);
-  $: itemMaxRankValue = normalizeRankFilter(item?.maxRank);
   $: maxSelectableRank = isRankedListingItem
-    ? Math.max(0, itemMaxRankValue ?? resolveRankedMaxRank(item?.inventoryGroup))
+    ? resolveOrderBookMaxRank(item?.maxRank, item?.inventoryGroup, [
+        ...(orderBook?.sell ?? []),
+        ...(orderBook?.buy ?? []),
+      ])
     : 0;
   $: rankOptions = isRankedListingItem
     ? Array.from({ length: Math.max(1, maxSelectableRank + 1) }, (_, idx) => idx)
@@ -113,26 +123,46 @@
     ? `${item.internalName}:${item.rank}:${item.maxRank}:${item.inventoryGroup}`
     : "";
   $: if (didItemKeyChange(itemKey)) {
-    if (isRankedListingItem && item) {
-      const defaultRank = itemRankValue ?? 0;
-      selectedRank = Math.max(0, Math.min(defaultRank, maxSelectableRank));
-    } else {
-      selectedRank = 0;
-    }
+    selectedRank = "";
   }
 
   $: {
-    const normalized = normalizeRankFilter(selectedRank);
-    const bounded = Math.max(0, Math.min(normalized ?? 0, maxSelectableRank));
-    if (bounded !== selectedRank) {
-      selectedRank = bounded;
+    if (selectedRank !== "") {
+      const normalized = normalizeRankFilter(selectedRank);
+      if (normalized == null) {
+        selectedRank = "";
+      } else {
+        const bounded = String(Math.max(0, Math.min(normalized, maxSelectableRank)));
+        if (bounded !== selectedRank) {
+          selectedRank = bounded;
+        }
+      }
     }
   }
 
-  $: requestRank = isRankedListingItem ? (normalizeRankFilter(selectedRank) ?? 0) : null;
+  $: requestRank = resolveOrderBookRequestRank({
+    isRanked: isRankedListingItem,
+    selectedRank,
+    maxedOnly,
+    maxRank: maxSelectableRank,
+  });
+  $: displayedRankValue =
+    maxedOnly && maxSelectableRank > 0 ? String(maxSelectableRank) : selectedRank;
 
-  $: filteredSellBase = filterStatus(orderBook?.sell ?? [], onlineIngameOnly);
-  $: filteredBuyBase = filterStatus(orderBook?.buy ?? [], onlineIngameOnly);
+  function handleRankSelectChange(event: Event): void {
+    const next = (event.currentTarget as HTMLSelectElement).value;
+    maxedOnly = false;
+    selectedRank = next;
+  }
+
+  function handleMaxedToggle(event: Event): void {
+    const checked = (event.currentTarget as HTMLInputElement).checked;
+    maxedOnly = checked;
+    selectedRank = "";
+  }
+
+  $: filteredSellBase = filterOrderBookByStatus(orderBook?.sell ?? [], inGameOnly);
+  $: filteredBuyBase = filterOrderBookByStatus(orderBook?.buy ?? [], inGameOnly);
   $: hiddenSell = (orderBook?.sell.length ?? 0) - filteredSellBase.length;
   $: hiddenBuy = (orderBook?.buy.length ?? 0) - filteredBuyBase.length;
   $: bestSell =
@@ -146,6 +176,11 @@
   $: spread = bestSell != null && bestBuy != null ? bestSell - bestBuy : null;
   $: sellRows = sortEntries(filteredSellBase, "sell", sellSort).slice(0, DISPLAY_ROWS_PER_SIDE);
   $: buyRows = sortEntries(filteredBuyBase, "buy", buySort).slice(0, DISPLAY_ROWS_PER_SIDE);
+
+  $: ownUserName =
+    $marketSession.loggedIn && $marketSession.userName
+      ? $marketSession.userName.trim().toLowerCase()
+      : null;
 
   $: slug = item?.marketSlug || null;
   $: sculpture = ayatanSculptureBySlug(slug);
@@ -275,11 +310,6 @@
     statsSlug = null;
   }
 
-  function filterStatus(entries: OrderBookEntry[], activeOnly: boolean): OrderBookEntry[] {
-    if (!activeOnly) return [...entries];
-    return entries.filter((entry) => isActiveOrderStatus(entry.status));
-  }
-
   function compareBestSide(a: OrderBookEntry, b: OrderBookEntry, side: OrderSide): number {
     if (a.unitPlatinum !== b.unitPlatinum) {
       return side === "sell" ? a.unitPlatinum - b.unitPlatinum : b.unitPlatinum - a.unitPlatinum;
@@ -377,6 +407,15 @@
 
   async function openPostOrder(orderType: "sell" | "buy"): Promise<void> {
     if (!currentSlug) return;
+    const targetSlug = currentSlug;
+    const targetRank = isRankedListingItem ? (requestRank ?? itemRankValue ?? 0) : null;
+    const targetMaxRank = isRankedListingItem ? maxSelectableRank : null;
+    const targetSubtype = itemSubtype;
+    const suggestedPlatinum =
+      orderType === "sell" ? lowestIngameSellPrice(orderBook?.sell ?? []) : null;
+    const rankMatchesSelected = !isRankedListingItem || targetRank === (itemRankValue ?? 0);
+    const suggestedQuantity =
+      orderType === "sell" && rankMatchesSelected ? clampSellOrderQuantity(item?.amount) : null;
 
     const session = await invoke("wfmGetSession");
     if (!session.loggedIn) {
@@ -384,7 +423,8 @@
       return;
     }
 
-    const lookup = await invoke("wfmLookupItemBySlug", currentSlug);
+    const lookup = await invoke("wfmLookupItemBySlug", targetSlug);
+    if (currentSlug !== targetSlug) return;
     if (isLookupError(lookup)) {
       setFeedback(lookup.error || $tr("orderbook.prepareOrderFailed"));
       return;
@@ -400,9 +440,11 @@
       draft: {
         item: lookup,
         orderType,
-        modRank: requestRank,
-        maxRank: isRankedListingItem ? itemMaxRankValue : null,
-        subtype: itemSubtype,
+        platinum: suggestedPlatinum,
+        quantity: suggestedQuantity,
+        modRank: targetRank,
+        maxRank: targetMaxRank,
+        subtype: targetSubtype,
       },
     });
   }
@@ -561,23 +603,46 @@
         class="grid gap-1.5 rounded-lg border border-border bg-[color-mix(in_oklab,var(--bg-surface)_84%,var(--bg-raised))] p-2"
       >
         <label class="inline-flex items-center gap-1.5 text-xs text-text-secondary select-none">
-          <input type="checkbox" bind:checked={onlineIngameOnly} />
-          <span>{$tr("common.onlineInGameOnly")}</span>
+          <input type="checkbox" bind:checked={inGameOnly} />
+          <span>{$tr("orderbook.inGameOnly")}</span>
         </label>
         <div class="grid gap-1.5">
           {#if isRankedListingItem}
-            <label class="grid gap-1">
+            <div class="grid gap-1">
               <span class="text-xs uppercase tracking-[0.05em] text-text-muted"
                 >{$tr("orderbook.rankView")}</span
               >
-              <select class="inventory-orderbook-select" bind:value={selectedRank}>
-                {#each rankOptions as rankOption (rankOption)}
-                  <option value={rankOption}
-                    >{$tr("orderbook.rankOption", { rank: rankOption })}</option
+              <div class="flex items-center gap-2">
+                <select
+                  class="inventory-orderbook-select inventory-orderbook-select-compact"
+                  aria-label={$tr("orderbook.rankView")}
+                  data-orderbook-rank-select
+                  value={displayedRankValue}
+                  on:change={handleRankSelectChange}
+                >
+                  <option value="">{$tr("common.all")}</option>
+                  {#each rankOptions as rankOption (rankOption)}
+                    <option value={String(rankOption)}
+                      >{$tr("orderbook.rankOption", { rank: rankOption })}</option
+                    >
+                  {/each}
+                </select>
+                {#if maxSelectableRank > 0}
+                  <label
+                    class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary select-none"
+                    title={$tr("orderbook.rankOption", { rank: maxSelectableRank })}
                   >
-                {/each}
-              </select>
-            </label>
+                    <input
+                      type="checkbox"
+                      data-orderbook-maxed-only
+                      checked={maxedOnly}
+                      on:change={handleMaxedToggle}
+                    />
+                    <span>{$tr("browse.maxed")}</span>
+                  </label>
+                {/if}
+              </div>
+            </div>
           {/if}
           <div class="grid grid-cols-2 gap-1.5">
             <label class="grid gap-1">
@@ -620,6 +685,7 @@
           hidden={hiddenSell}
           {isRankedListingItem}
           {sculpture}
+          {ownUserName}
           {copyWhisper}
           {openSellerProfile}
         />
@@ -629,6 +695,7 @@
           hidden={hiddenBuy}
           {isRankedListingItem}
           {sculpture}
+          {ownUserName}
           {copyWhisper}
           {openSellerProfile}
         />
@@ -670,6 +737,10 @@
     color: var(--text-primary);
     padding: 0.26rem 0.34rem;
     font-size: 0.72rem;
+  }
+  .inventory-orderbook-select-compact {
+    width: 7rem;
+    flex: 0 0 auto;
   }
   .inventory-orderbook-select:focus {
     outline: none;

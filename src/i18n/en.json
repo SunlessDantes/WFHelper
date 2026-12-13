@@ -1165,7 +1165,7 @@
   "orderbook.noActiveListings": "No active listings found.",
   "orderbook.noBuyOrders": "No buy orders",
   "orderbook.noSellOrders": "No sell orders",
-  "orderbook.offlineHidden": "{count} offline, hidden by the filter",
+  "orderbook.offlineHidden": "{count} not in-game, hidden by the filter",
   "orderbook.noSlug": "No market slug available for this item.",
   "orderbook.openWfm": "Open WFM",
   "orderbook.perTrade": "{platinum}p for {count}",
@@ -3046,5 +3046,6 @@
   "missions.comparedWith": "Compared with your inventory from {time}",
   "missions.column.plat": "Plat",
   "missions.platValueHint": "The warframe.market prices of everything received, added up",
-  "missions.ducatValueHint": "The ducat values of everything received, added up"
+  "missions.ducatValueHint": "The ducat values of everything received, added up",
+  "orderbook.inGameOnly": "In-game only"
 }
