@@ -355,14 +355,21 @@ async function matchRivenContracts(
   for (const { twins, items: groupItems } of twinGroups.values()) {
     const [first] = [...twins].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const sameAsk = twins.every((contract) => contract.platinum === first.platinum);
+    const demand = groupItems.reduce((sum, item) => sum + Math.max(1, item.remaining), 0);
+    // More units than auctions: some are not these auctions, so no price fits.
+    const oversold = demand > twins.length;
     for (const item of groupItems) {
       const { baseName } = item.parsed;
       const units = item.remaining;
       // Settled: the early return before the order lookup still happens.
       item.remaining = 0;
-      if (!sameAsk) {
+      if (!sameAsk || oversold) {
         unpriced = true;
-        log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
+        log.info(
+          oversold
+            ? `[Matcher] More "${baseName}" traded than auctions listed; not pricing it`
+            : `[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`,
+        );
         continue;
       }
       log.info(`[Matcher] Several "${baseName}" auctions ask the same price; not closing one`);

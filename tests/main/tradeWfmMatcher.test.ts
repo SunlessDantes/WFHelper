@@ -1747,6 +1747,60 @@ describe("tradeWfmMatcher", () => {
         });
       });
 
+      describe("more units traded than same-named auctions", () => {
+        const copies = (...counts: number[]) => ({
+          ...rivenSale,
+          items: counts.map((count, index) => ({
+            ...rivenSale.items[0],
+            displayName: `Rubico Visio-Critatis (RIVEN RANK ${index * 8})`,
+            count,
+          })),
+        });
+
+        it("leaves three copies traded against two same-price twins unpriced", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(3));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("prices two copies traded against two same-price twins", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(2));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.priceOnly[0].quantity).toBe(2);
+          expect(result.complete).toBe(true);
+        });
+
+        it("leaves split entries that sum past the twins unpriced", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(2, 1));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("prices split entries that sum to the twins", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(1, 1));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(2);
+          expect(result.complete).toBe(true);
+        });
+      });
+
       it("never asks for orders when only an ambiguous riven was traded", async () => {
         listed(twin("auction-a", 100), twin("auction-b", 100));
         await matchTradeToOrdersWithCoverage(rivenSale);
