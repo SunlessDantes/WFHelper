@@ -227,6 +227,18 @@ test.describe("Syndicates", () => {
     await expect(row(LANZO).locator("[data-offering-value]")).toHaveCount(0);
     await expect(sort("rank")).toHaveAttribute("aria-pressed", "true");
     await expect(panel.locator("[data-offerings-group]").nth(1)).toBeVisible();
+    // The grouped layout lists each rank's items in export order; remember it.
+    const ranked = await panel.locator("[data-offerings-group]").evaluateAll((groups) =>
+      groups.flatMap((group) => {
+        const raw = group.getAttribute("data-offerings-group");
+        const rank = raw === "none" ? -1 : Number(raw);
+        return Array.from(group.querySelectorAll("[data-offering]")).map((el) => ({
+          path: el.getAttribute("data-offering") as string,
+          rank,
+        }));
+      }),
+    );
+    expect(new Set(ranked.map((entry) => entry.rank)).size).toBeGreaterThan(2);
 
     await sort("plat").click();
     const sorted = panel.locator('[data-offerings-sorted="plat"]');
@@ -234,7 +246,14 @@ test.describe("Syndicates", () => {
     await expect(panel.locator("[data-offerings-group]")).toHaveCount(0);
     await expect(rows).toHaveCount(total);
     expect((await order()).slice(0, 4)).toEqual([BOND, BRAVE, MIGHT, VALOR]);
-    // Unpriced items follow in their rank order, and rank is named on each row.
+    // Unpriced items follow ordered by required rank (no rank first), then export order.
+    const unpriced = ranked
+      .map((entry, index) => ({ ...entry, index }))
+      .filter((entry) => !MARKET.some((item) => item.path === entry.path))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map((entry) => entry.path);
+    expect((await order()).slice(4)).toEqual(unpriced);
+    // Rank is named on each row.
     const grouped = panel.locator("[data-offering-rank-required]");
     await expect(grouped.first()).toBeVisible();
     await expect(row(BRAVE)).toHaveAttribute("data-locked");
