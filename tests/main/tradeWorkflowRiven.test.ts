@@ -114,6 +114,24 @@ describe("trade workflow with riven auctions", () => {
     expect(h.showTradeNotification.mock.calls[0][1]).toBe("closed");
   });
 
+  it("closes a lone auction of that roll even when its listed rank is stale", async () => {
+    listed(auction("auction-rank-0", 100, 0));
+
+    await runTrade(8);
+
+    expect(h.closeContract).toHaveBeenCalledWith("auction-rank-0");
+    expect(h.showTradeNotification.mock.calls[0][1]).toBe("closed");
+  });
+
+  it("closes neither twin when both differ from the traded rank", async () => {
+    listed(auction("auction-a", 100, 0), auction("auction-b", 100, 3));
+
+    await runTrade(8);
+
+    expect(h.closeContract).not.toHaveBeenCalled();
+    expect(h.showTradeNotification.mock.calls[0][1]).toBe("no-match");
+  });
+
   it.each([
     { label: "different prices", prices: [100, 400] },
     { label: "the same price", prices: [100, 100] },

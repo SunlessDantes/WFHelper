@@ -1601,14 +1601,35 @@ describe("tradeWfmMatcher", () => {
         expect(result.complete).toBe(false);
       });
 
-      it("does not match a lone same-named auction of another rank", async () => {
+      it("closes a lone same-named auction whatever its rank, which may be stale", async () => {
         listed(twin("auction-rank-0", 100, 0));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0]).toMatchObject({ orderId: "auction-rank-0", askPlatinum: 100 });
+        expect(result.complete).toBe(true);
+      });
+
+      it("treats twins that all differ from the dialog rank as ambiguous, priced apart", async () => {
+        listed(twin("auction-rank-0", 100, 0), twin("auction-rank-3", 400, 3));
 
         const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
 
         expect(result.matches).toEqual([]);
         expect(result.priceOnly).toEqual([]);
         expect(result.complete).toBe(false);
+      });
+
+      it("prices but never closes twins that all differ from the dialog rank at one price", async () => {
+        listed(twin("auction-rank-0", 100, 0), twin("auction-rank-3", 100, 3));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly).toHaveLength(1);
+        expect(result.priceOnly[0]).toMatchObject({ askPlatinum: 100 });
+        expect(result.complete).toBe(true);
       });
 
       it("does not match the sole auction of the weapon when its rank differs", async () => {

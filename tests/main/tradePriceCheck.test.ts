@@ -228,9 +228,19 @@ describe("price warning from the log", () => {
     expect(hoisted.show).not.toHaveBeenCalled();
   });
 
-  it("stays quiet when the only auction of that roll has another rank", async () => {
+  it("warns for the only auction of that roll whatever its rank", async () => {
     hoisted.contracts = [auction(500, "auction-rank-0", "visio-critatis", 0)];
     rivenDialog("1585.851", 1, 8);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 500 });
+  });
+
+  it("stays quiet for twins that all differ from the dialog rank at different prices", async () => {
+    hoisted.contracts = [
+      auction(100, "auction-a", "visio-critatis", 0),
+      auction(400, "auction-b", "visio-critatis", 3),
+    ];
+    rivenDialog("1585.861", 1, 8);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(hoisted.show).not.toHaveBeenCalled();
   });

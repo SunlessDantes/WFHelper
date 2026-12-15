@@ -308,7 +308,8 @@ async function matchRivenContracts(
     const { baseName, riven, rank } = item.parsed;
     if (!riven) continue;
 
-    // An auction of unknown rank may still be this riven; a known rank must agree.
+    // A listing's rank can be stale (the seller ranked the riven up after listing
+    // it), so it only breaks ties and checks the weaker same-weapon fallback.
     const rankFits = (contract: Contract) =>
       rank == null || contract.modRank == null || contract.modRank === rank;
     const weaponSlug = normalizeForSlug(riven.weapon);
@@ -325,8 +326,13 @@ async function matchRivenContracts(
     );
 
     let candidates: Contract[];
-    if (exact.length > 0) {
-      candidates = exact.filter(rankFits);
+    if (exact.length > 1) {
+      // Twins: the rank may single one out. When it leaves none, every twin stays
+      // in play and none can be told from the others.
+      const byRank = exact.filter(rankFits);
+      candidates = byRank.length > 0 ? byRank : exact;
+    } else if (exact.length === 1) {
+      candidates = exact;
     } else {
       // A sole auction of the weapon stands in only when its roll is unknown: a
       // known roll that differs is another riven.
