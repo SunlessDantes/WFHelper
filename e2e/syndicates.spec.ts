@@ -40,8 +40,12 @@ const MAX_RANK: Record<string, number> = Object.fromEntries(
   MARKET.map(({ path }) => [path, path === BOND ? 3 : 5]),
 );
 
-/** The catalog the renderer resolves Ostron's tradable offerings through. */
+/**
+ * The catalog the renderer resolves Ostron's tradable offerings through, and the
+ * offering icons (declared so the unexpected-request check can still catch a price call).
+ */
 const marketResponses = [
+  { pattern: "^https://browse\\.wf/Lotus/Interface/", status: 404, body: {} },
   {
     pattern: `${BACKEND}/wfm-items(?:\\?|$)`,
     status: 200,
@@ -139,6 +143,10 @@ test.describe("Syndicates", () => {
   test.afterAll(async () => {
     await closeElectronTestHarness(harness).finally(() => scenario.dispose());
   });
+
+  // Offering values come from the startup snapshot alone: a price, orders or
+  // statistics request would be undeclared, so it fails the test that caused it.
+  test.afterEach(() => scenario.assertNoUnexpectedRequests());
 
   const view = () => page.locator("[data-syndicates-view]");
   const cards = () => view().locator("[data-syndicate-card]");
