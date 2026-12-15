@@ -283,6 +283,26 @@ describe("offering market values", () => {
     expect(maxOnly.get(SERRATION)?.plat).toBeNull();
   });
 
+  it("gives a Captura scene no value, as it has no market listing", () => {
+    const SCENE = "/Lotus/Types/Items/MiscItems/PhotoboothTileCetusTown";
+    const sceneDb = { [SCENE]: { name: "Ostron's Cetus Scene", category: "Misc", tradable: true } };
+    const sceneCatalog = {
+      ostrons_cetus_scene: {
+        url_name: "ostrons_cetus_scene",
+        item_name: "Ostron's Cetus Scene",
+        gameRef: SCENE,
+      },
+    };
+    const scenes = [offering(SCENE, 1000)];
+    const rows = offeringMarketItems(scenes, sceneDb, sceneCatalog);
+    expect(rows.find((row) => row.uniqueName === SCENE)?.marketSlug).toBe("ostrons_cetus_scene");
+    const values = offeringValues(scenes, rows, {
+      loaded: true,
+      priceOf: priceOf({ ostrons_cetus_scene: 12 }),
+    });
+    expect(values.has(SCENE)).toBe(false);
+  });
+
   it("prices an unranked item under its bare slug and values a stack by its quantity", () => {
     const rows = offeringMarketItems(items, db, wfm);
     const values = offeringValues(items, rows, { loaded: true, priceOf: priceOf({ gallium: 5 }) });

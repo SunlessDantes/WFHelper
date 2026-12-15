@@ -1,5 +1,6 @@
 import { storeItemPath } from "../../../config/shared/itemPath.js";
 import { isRankedGroup } from "../../../config/shared/numeric.js";
+import { isWfmExcludedSlug } from "../../../config/shared/wfmExclusions.js";
 import { rankZeroOrBarePrice, rendererPriceCacheKey } from "../../../config/shared/wfmCacheKeys.js";
 import type {
   SyndicateOffering,
@@ -165,6 +166,8 @@ export function offeringValues(
 ): Map<string, OfferingValue> {
   const priced = new Map<string, InventoryBaseItem>();
   for (const row of rows) {
+    // Captura scenes and the like are not on the market, so there is nothing to value.
+    if (isWfmExcludedSlug(row.marketSlug)) continue;
     if (shouldHydrateMetrics(row)) priced.set(row.uniqueName ?? row.internalName, row);
   }
 
