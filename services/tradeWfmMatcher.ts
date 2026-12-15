@@ -5,7 +5,11 @@ import * as wfmSession from "./wfmSession";
 import * as wfmCatalog from "./wfmCatalog";
 import * as wfmContracts from "./wfmContracts";
 import { lookupTradedCatalogItem } from "./tradeItemName";
-import { parseTradedItemName } from "../config/shared/tradeItemName";
+import {
+  isVeiledRivenName,
+  parseTradedItemName,
+  veiledRivenMarketName,
+} from "../config/shared/tradeItemName";
 import { normalizeForSearch, normalizeForSlug } from "../config/shared/textNormalize";
 import type { TradeType, TradeDirection } from "../config/shared/statsTypes";
 import type { TradeMatchPayload } from "../config/shared/tradeMatch";
@@ -145,18 +149,24 @@ export async function matchTradeToOrdersWithCoverage(
 
     const normalizedItem = normalizeName(prepared.parsed.baseName);
     if (!normalizedItem) continue;
+    // The dialog says "Rifle Riven Mod (RIVEN RANK 0)"; the market item is "Rifle Riven Mod (Veiled)".
+    const veiled = isVeiledRivenName(prepared.parsed.baseName);
+    const veiledName = veiled
+      ? normalizeName(veiledRivenMarketName(prepared.parsed.baseName))
+      : null;
 
     let matching = candidateOrders.filter((order: NormalisedOrder) => {
       if (_recentlyClosedOrders.has(order.id) || usedOrderIds.has(order.id)) return false;
 
       const orderItemName = normalizeName(String(order.itemName || ""));
-      if (orderItemName === normalizedItem) return true;
+      if (orderItemName === normalizedItem || orderItemName === veiledName) return true;
       if (prepared.slug && order.itemUrlName === prepared.slug) return true;
 
       return false;
     });
 
-    if (prepared.parsed.rank != null) {
+    // A veiled riven is always rank 0 and its listing carries no rank.
+    if (prepared.parsed.rank != null && !veiled) {
       const rank = prepared.parsed.rank;
       const rankMatches = await Promise.all(matching.map((order) => matchesTradeRank(order, rank)));
       matching = matching.filter((_, index) => rankMatches[index]);
