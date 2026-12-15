@@ -325,16 +325,21 @@ async function matchRivenContracts(
 
   // Same-named auctions (same weapon and roll name) cannot be told apart from the
   // log: the listed rank may be stale or set above the riven's own, so nothing
-  // else identifies the one sold. They are settled together, before any item
-  // reserves an auction, so the order of items and auctions changes nothing.
+  // else identifies the one sold. An auction of the weapon whose roll is unknown
+  // may be the one sold as well, so it counts beside them. They are settled
+  // together, before any item reserves an auction, so the order of items and
+  // auctions changes nothing.
   const twinsOf = (item: PreparedTradeItem): Contract[] => {
     const riven = item.parsed.riven;
     if (!riven) return [];
-    const exact = exactContracts(
-      weaponContracts(normalizeForSlug(riven.weapon)),
-      rivenSuffixKey(riven.suffix),
+    const sameWeapon = weaponContracts(normalizeForSlug(riven.weapon));
+    const exact = exactContracts(sameWeapon, rivenSuffixKey(riven.suffix));
+    if (exact.length === 0) return [];
+    const unknownRoll = sameWeapon.filter(
+      (contract) => !rivenSuffixKey(contract.rivenSuffix ?? ""),
     );
-    return exact.length > 1 ? exact : [];
+    const candidates = [...exact, ...unknownRoll];
+    return candidates.length > 1 ? candidates : [];
   };
   const inTwinGroup = new Set<PreparedTradeItem>();
   const twinGroups = new Map<string, { twins: Contract[]; items: PreparedTradeItem[] }>();

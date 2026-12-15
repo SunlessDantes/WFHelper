@@ -1680,6 +1680,73 @@ describe("tradeWfmMatcher", () => {
         });
       });
 
+      describe("an auction with an unknown roll of the same weapon", () => {
+        const unknownRoll = (id: string, platinum: number) =>
+          contract({ id, weaponUrlName: "rubico", rivenSuffix: null, platinum });
+
+        it("is not closed beside an exact auction, and is not priced when the prices differ", async () => {
+          listed(twin("auction-exact", 100), unknownRoll("auction-unknown", 400));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(await matchTradeToOrders(rivenSale)).toEqual([]);
+        });
+
+        it("is not closed beside an exact auction, but is priced when the prices match", async () => {
+          listed(unknownRoll("auction-unknown", 100), twin("auction-exact", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.priceOnly[0]).toMatchObject({ askPlatinum: 100 });
+          expect(result.complete).toBe(true);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("counts when it sits on page 2, at different prices", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-exact", 100)], true))
+            .mockResolvedValueOnce({
+              ...page([unknownRoll("auction-unknown", 400)], false),
+              page: 2,
+            });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("counts when it sits on page 2, at the same price", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-exact", 100)], true))
+            .mockResolvedValueOnce({
+              ...page([unknownRoll("auction-unknown", 100)], false),
+              page: 2,
+            });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.complete).toBe(true);
+        });
+
+        it("still closes a lone exact auction when no other auction of the weapon is unknown", async () => {
+          listed(twin("auction-exact", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0].orderId).toBe("auction-exact");
+        });
+      });
+
       it("never asks for orders when only an ambiguous riven was traded", async () => {
         listed(twin("auction-a", 100), twin("auction-b", 100));
         await matchTradeToOrdersWithCoverage(rivenSale);
