@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   markTradeWfmClosed: vi.fn(),
   getMyContracts: vi.fn(),
   closeContract: vi.fn(),
+  getMyOrders: vi.fn(),
+  closeOrder: vi.fn(),
 }));
 
 vi.mock("electron", () => ({ app: { getPath: () => "D:/user-data" } }));
@@ -24,8 +26,8 @@ vi.mock("../../services/tradeTracker", () => ({
 }));
 vi.mock("../../services/wfmSession", () => ({ getToken: () => "token" }));
 vi.mock("../../services/wfmOrders", () => ({
-  getMyOrders: async () => ({ sell: [], buy: [] }),
-  closeOrder: vi.fn(),
+  getMyOrders: h.getMyOrders,
+  closeOrder: h.closeOrder,
 }));
 vi.mock("../../services/wfmCatalog", () => ({
   lookupByName: () => null,
@@ -35,6 +37,7 @@ vi.mock("../../services/wfmCatalog", () => ({
 vi.mock("../../services/wfmContracts", () => ({
   getMyContracts: h.getMyContracts,
   closeContract: h.closeContract,
+  auctionChangeCount: () => 0,
 }));
 vi.mock("../../services/logger", () => ({
   withScope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
@@ -84,6 +87,10 @@ function listed(...contracts: ReturnType<typeof auction>[]) {
 }
 
 async function runTrade(rank: number): Promise<void> {
+  await runSale(trade(rank));
+}
+
+async function runSale(sale: ParsedLogTrade): Promise<void> {
   vi.resetModules();
   const ctx = (await import("../../ipc/context")).default;
   ctx.mainWindow = null;
@@ -93,7 +100,7 @@ async function runTrade(rank: number): Promise<void> {
     autoCloseWfmOrders: true,
   } as unknown as typeof ctx.overlaySettings;
   const workflow = await import("../../ipc/tradeWorkflow");
-  workflow.handleConfirmedTrade(trade(rank));
+  workflow.handleConfirmedTrade(sale);
   await vi.waitFor(() => expect(h.showTradeNotification).toHaveBeenCalled());
 }
 
@@ -102,6 +109,8 @@ describe("trade workflow with riven auctions", () => {
     for (const mock of Object.values(h)) mock.mockReset();
     h.recordTradeFromLog.mockReturnValue(EVENT);
     h.closeContract.mockResolvedValue(undefined);
+    h.getMyOrders.mockResolvedValue({ sell: [], buy: [] });
+    h.closeOrder.mockResolvedValue(undefined);
   });
 
   it("closes neither twin listed at ranks 8 and 0, even for the rank sold", async () => {
@@ -160,5 +169,68 @@ describe("trade workflow with riven auctions", () => {
 
     expect(h.closeContract).not.toHaveBeenCalled();
     expect(h.showTradeNotification.mock.calls[0][1]).toBe("no-match");
+  });
+  describe("a sale of an ordinary item and a riven with twins", () => {
+    const CHASSIS = "Ash Prime Chassis";
+    const mixedSale: ParsedLogTrade = {
+      partner: "Buyer",
+      platChange: 80,
+      type: "sale",
+      logStamp: "1.000",
+      items: [
+        { displayName: CHASSIS, count: 1, direction: "given" },
+        { displayName: `${RIVEN} (RIVEN RANK 8)`, count: 1, direction: "given" },
+      ],
+    };
+    const sellOrder = {
+      id: "order-chassis",
+      orderType: "sell",
+      platinum: 30,
+      quantity: 1,
+      visible: true,
+      modRank: null,
+      subtype: null,
+      itemId: null,
+      itemName: CHASSIS,
+      itemUrlName: "ash_prime_chassis",
+      itemThumb: null,
+    };
+
+    it.each([
+      { label: "the same price", prices: [100, 100] },
+      { label: "different prices", prices: [100, 400] },
+    ])("closes the listing and lists the riven as left open, $label", async ({ prices }) => {
+      h.getMyOrders.mockResolvedValue({ sell: [sellOrder], buy: [] });
+      listed(auction("auction-a", prices[0], 8), auction("auction-b", prices[1], 8));
+
+      await runSale(mixedSale);
+
+      expect(h.closeOrder).toHaveBeenCalledWith("order-chassis", 1);
+      expect(h.closeContract).not.toHaveBeenCalled();
+      const [payload, status] = h.showTradeNotification.mock.calls[0];
+      expect(status).toBe("closed");
+      expect(payload.itemName).toBe(CHASSIS);
+      expect(payload.leftOpen).toEqual([RIVEN]);
+    });
+
+    it("lists no left-open riven when its only auction is closed", async () => {
+      h.getMyOrders.mockResolvedValue({ sell: [sellOrder], buy: [] });
+      listed(auction("auction-a", 100, 8));
+
+      await runSale(mixedSale);
+
+      expect(h.closeContract).toHaveBeenCalledWith("auction-a");
+      expect(h.showTradeNotification.mock.calls[0][0].leftOpen).toBeUndefined();
+    });
+
+    it("lists the riven as left open when only twins were sold", async () => {
+      listed(auction("auction-a", 100, 8), auction("auction-b", 100, 8));
+
+      await runTrade(8);
+
+      const [payload, status] = h.showTradeNotification.mock.calls[0];
+      expect(status).toBe("no-match");
+      expect(payload.leftOpen).toEqual([RIVEN]);
+    });
   });
 });

@@ -172,6 +172,17 @@ describe("signed-in account profile slug", () => {
   });
 });
 
+describe("auction totals", () => {
+  it("passes the total the response reports on to the caller", async () => {
+    client.request.mockImplementation(async () => ({
+      payload: { auctions: [], current_page: 1, last_page: 1, total: 12 },
+    }));
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toMatchObject({ total: 12 });
+  });
+});
+
 describe("unrecognised auction pages", () => {
   beforeEach(() => {
     client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));

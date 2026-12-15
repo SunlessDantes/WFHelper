@@ -37,6 +37,7 @@ vi.mock("../../services/wfmOrders", () => ({
   getMyOrders: async () => ({ sell: hoisted.orders, buy: [] }),
 }));
 vi.mock("../../services/wfmContracts", () => ({
+  auctionChangeCount: () => 0,
   getMyContracts: async ({ page = 1 }: { page?: number } = {}) => {
     const entry = hoisted.pages?.[page - 1];
     if (entry instanceof Error) throw entry;
