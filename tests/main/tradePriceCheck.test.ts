@@ -79,14 +79,8 @@ function order(itemName: string, itemUrlName: string, modRank: number | null) {
 
 const ORIGINAL_PLATFORM = process.platform;
 
-function auction(platinum: number) {
-  return {
-    id: "auction-1",
-    weaponUrlName: "rubico",
-    rivenSuffix: "visio-critatis",
-    itemThumb: null,
-    platinum,
-  };
+function auction(platinum: number, id = "auction-1", rivenSuffix = "visio-critatis") {
+  return { id, weaponUrlName: "rubico", rivenSuffix, itemThumb: null, platinum };
 }
 
 describe("price warning from the log", () => {
@@ -154,6 +148,30 @@ describe("price warning from the log", () => {
   ])("stays quiet when $platinum meets the auction price", async ({ platinum, stamp }) => {
     hoisted.contracts = [auction(100)];
     rivenDialog(stamp, platinum);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "cheaper first", asks: [100, 400], stamp: "1285.651" },
+    { label: "dearer first", asks: [400, 100], stamp: "1286.651" },
+  ])("stays quiet for same-named auctions at different prices, $label", async ({ asks, stamp }) => {
+    hoisted.contracts = [auction(asks[0], "auction-a"), auction(asks[1], "auction-b")];
+    rivenDialog(stamp, 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
+  it("warns for same-named auctions that ask the same price", async () => {
+    hoisted.contracts = [auction(100, "auction-a"), auction(100, "auction-b")];
+    rivenDialog("1385.651", 1);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("stays quiet when the only auction of the weapon has another roll", async () => {
+    hoisted.contracts = [auction(500, "auction-other", "croni-tempis")];
+    rivenDialog("1485.651", 1);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(hoisted.show).not.toHaveBeenCalled();
   });

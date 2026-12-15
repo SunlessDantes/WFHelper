@@ -25,12 +25,16 @@ async function checkTradePrice(trade: ParsedLogTrade, dialog: number): Promise<v
   }
   const { matches, complete } = await matchTradeToOrdersWithCoverage(trade);
   if (!complete) {
-    log.info("[PriceCheck] Skipped - not every traded item matched a listing of yours");
+    log.info("[PriceCheck] Skipped - not every traded item matched a priced listing of yours");
     return;
   }
   const shortfall = priceShortfall(trade, matches, complete);
   if (!shortfall) {
-    log.info(`[PriceCheck] Offer ${trade.platChange}p meets the listing price`);
+    log.info(
+      matches.length === 0
+        ? "[PriceCheck] Skipped - no listing of yours is priced for this trade"
+        : `[PriceCheck] Offer ${trade.platChange}p meets the listing price`,
+    );
     return;
   }
   if (!isTradeDialogPending(dialog)) {

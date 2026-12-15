@@ -110,9 +110,15 @@ export async function matchTradeToOrdersWithCoverage(
     };
   });
 
-  matches.push(...(await matchRivenContracts(preparedItems, trade)));
+  const rivenResult = await matchRivenContracts(preparedItems, trade);
+  matches.push(...rivenResult.matches);
+  // An auction that cannot be told from another of a different price has no price to judge.
+  const covered = () => ({
+    matches,
+    complete: !rivenResult.unpriced && preparedItems.every((item) => item.remaining < 1),
+  });
   // Auctions may already cover every item; the sell orders are then not needed.
-  const covered = () => ({ matches, complete: preparedItems.every((item) => item.remaining < 1) });
+  if (preparedItems.every((item) => item.remaining < 1)) return covered();
 
   let orders: { sell: NormalisedOrder[]; buy: NormalisedOrder[] };
   try {
@@ -222,27 +228,29 @@ export async function matchTradeToOrdersWithCoverage(
         `(${candidateOrders.length} ${trade.type === "sale" ? "sell" : "buy"} order(s) checked)`,
     );
   }
-  return { matches, complete: preparedItems.every((item) => item.remaining < 1) };
+  return covered();
 }
 
 async function matchRivenContracts(
   items: PreparedTradeItem[],
   trade: ParsedTradeForMatching,
-): Promise<WfmTradeMatch[]> {
-  if (trade.type !== "sale") return [];
+): Promise<{ matches: WfmTradeMatch[]; unpriced: boolean }> {
+  const none = { matches: [], unpriced: false };
+  if (trade.type !== "sale") return none;
   const rivenItems = items.filter((item) => item.parsed.riven);
-  if (rivenItems.length === 0) return [];
+  if (rivenItems.length === 0) return none;
 
   let contracts: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"];
   try {
     contracts = (await wfmContracts.getMyContracts({ limit: CONTRACT_PAGE_LIMIT })).contracts;
   } catch (err) {
     log.warn("[Matcher] Failed to fetch riven auctions:", String(err));
-    return [];
+    return none;
   }
 
   const matches: WfmTradeMatch[] = [];
   const usedAuctionIds = new Set<string>();
+  let unpriced = false;
   for (const item of rivenItems) {
     const { baseName, riven } = item.parsed;
     if (!riven) continue;
@@ -259,7 +267,12 @@ async function matchRivenContracts(
     const exact = sameWeapon.filter(
       (contract) => contract.rivenSuffix && normalizeForSlug(contract.rivenSuffix) === suffixSlug,
     );
-    const best = exact[0] || (sameWeapon.length === 1 ? sameWeapon[0] : null);
+    // A sole auction of the weapon stands in only when its roll is unknown: a
+    // known roll that differs is another riven.
+    const [sole] = sameWeapon;
+    const soleFits =
+      sameWeapon.length === 1 && (!suffixSlug || !normalizeForSlug(sole.rivenSuffix ?? ""));
+    const best = exact[0] || (soleFits ? sole : null);
     if (!best) {
       log.info(
         `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
@@ -267,6 +280,12 @@ async function matchRivenContracts(
       continue;
     }
 
+    // Same-named rivens at different prices cannot be told apart from the log.
+    const ambiguous = exact.some((contract) => contract.platinum !== best.platinum);
+    if (ambiguous) {
+      unpriced = true;
+      log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
+    }
     usedAuctionIds.add(best.id);
     item.remaining = Math.max(0, item.remaining - 1);
     matches.push({
@@ -277,12 +296,12 @@ async function matchRivenContracts(
       itemThumb: best.itemThumb,
       quantity: 1,
       platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
-      askPlatinum: best.platinum,
+      ...(ambiguous ? {} : { askPlatinum: best.platinum }),
       partner: trade.partner,
       type: trade.type,
     });
   }
-  return matches;
+  return { matches, unpriced };
 }
 
 interface SetMatchResult {
@@ -344,16 +363,16 @@ async function matchSetOrders(
     const best = orders.sort((a, b) => (a.quantity || 1) - (b.quantity || 1))[0];
     if (!best) continue;
 
-    for (const part of definition.parts) {
-      const consumed = setsCovered * part.quantityInSet;
-      availableCounts.set(part.slug, (availableCounts.get(part.slug) || 0) - consumed);
-      consumedCounts.set(part.slug, (consumedCounts.get(part.slug) || 0) + consumed);
-    }
-
     const closeQty = closeableQuantity(best, setsCovered);
     if (closeQty < 1) {
       for (const part of definition.parts) blockedSlugs.add(part.slug);
       continue;
+    }
+    // Parts count as consumed only for the sets the listing really closes.
+    for (const part of definition.parts) {
+      const consumed = closeQty * part.quantityInSet;
+      availableCounts.set(part.slug, (availableCounts.get(part.slug) || 0) - consumed);
+      consumedCounts.set(part.slug, (consumedCounts.get(part.slug) || 0) + consumed);
     }
     matches.push({
       kind: "order",
