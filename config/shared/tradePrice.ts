@@ -6,7 +6,10 @@ import type { TradeType } from "./statsTypes";
 
 /** Listing prices are per unit (per set for a set listing). */
 function listedTotal(matches: readonly TradeMatchPayload[]): number {
-  return matches.reduce((sum, match) => sum + match.platinum * match.quantity, 0);
+  return matches.reduce(
+    (sum, match) => sum + (match.askPlatinum ?? match.platinum) * match.quantity,
+    0,
+  );
 }
 
 interface Area {

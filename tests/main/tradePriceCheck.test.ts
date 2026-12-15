@@ -8,6 +8,7 @@ const hoisted = vi.hoisted(() => ({
   logPath: "",
   show: vi.fn(),
   orders: [] as unknown[],
+  contracts: [] as unknown[],
   dbwin: null as ((line: string) => void) | null,
   dbwinActive: false,
 }));
@@ -33,7 +34,9 @@ vi.mock("../../services/wfmSession", () => ({ getToken: () => "token" }));
 vi.mock("../../services/wfmOrders", () => ({
   getMyOrders: async () => ({ sell: hoisted.orders, buy: [] }),
 }));
-vi.mock("../../services/wfmContracts", () => ({ getMyContracts: async () => ({ contracts: [] }) }));
+vi.mock("../../services/wfmContracts", () => ({
+  getMyContracts: async () => ({ contracts: hoisted.contracts }),
+}));
 vi.mock("../../services/wfmCatalog", () => ({
   lookupByName: () => null,
   lookupItemDetails: async () => null,
@@ -74,9 +77,26 @@ function order(itemName: string, itemUrlName: string, modRank: number | null) {
   };
 }
 
+const ORIGINAL_PLATFORM = process.platform;
+
+function auction(platinum: number) {
+  return {
+    id: "auction-1",
+    weaponUrlName: "rubico",
+    rivenSuffix: "visio-critatis",
+    itemThumb: null,
+    platinum,
+  };
+}
+
 describe("price warning from the log", () => {
   let tmpDir = "";
   beforeEach(() => {
+    // The live DBWIN feed is only started on Windows.
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    hoisted.dbwin = null;
+    hoisted.contracts = [];
+    hoisted.orders = [];
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wfhelper-price-"));
     hoisted.logPath = path.join(tmpDir, "EE.log");
     fs.writeFileSync(hoisted.logPath, "");
@@ -88,6 +108,7 @@ describe("price warning from the log", () => {
   afterEach(() => {
     onTradeDialogOpen(null);
     stopWatching();
+    Object.defineProperty(process, "platform", { value: ORIGINAL_PLATFORM, configurable: true });
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -108,11 +129,41 @@ describe("price warning from the log", () => {
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
   });
 
+  const rivenDialog = (stamp: string, platinum: number) =>
+    append(saleDialog(stamp, "Rubico Visio-Critatis (RIVEN RANK 0)", "Buyer", platinum));
+
+  it.each([
+    { label: "alone", stamp: "1085.651", orders: [] as unknown[] },
+    {
+      label: "beside an unrelated sell order",
+      stamp: "1086.651",
+      orders: [order("Ammo Drum", "ammo_drum", 0)],
+    },
+  ])("warns for an unveiled riven sold below its auction, $label", async ({ orders, stamp }) => {
+    hoisted.contracts = [auction(100)];
+    hoisted.orders = orders;
+    rivenDialog(stamp, 1);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][1]).toBe("price-low");
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ platinum: 1, listedPlatinum: 100 });
+  });
+
+  it.each([
+    { platinum: 100, stamp: "1185.651" },
+    { platinum: 150, stamp: "1186.651" },
+  ])("stays quiet when $platinum meets the auction price", async ({ platinum, stamp }) => {
+    hoisted.contracts = [auction(100)];
+    rivenDialog(stamp, platinum);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
   // DBWIN hands over the whole dialog entry as one message, line breaks inside.
   it("warns from the live dialog message", async () => {
     hoisted.dbwinActive = true;
     try {
       hoisted.orders = [order("Ammo Drum", "ammo_drum", 0)];
+      expect(hoisted.dbwin).not.toBeNull();
       hoisted.dbwin?.(saleDialog("985.651", "Ammo Drum (UNCOMMON RANK 0)", "Buyer", 1).join("\n"));
       await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
     } finally {

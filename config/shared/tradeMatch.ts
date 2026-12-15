@@ -9,6 +9,8 @@ export interface TradeMatchPayload {
   itemThumb: string | null;
   quantity: number;
   platinum: number;
+  /** What the listing asks per unit when `platinum` carries the trade's price instead. */
+  askPlatinum?: number;
   partner: string;
   type: TradeType;
   /** "price-low" only: what the matched listings ask in total. */

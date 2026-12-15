@@ -11,6 +11,7 @@ import {
   veiledRivenMarketName,
 } from "../config/shared/tradeItemName";
 import { normalizeForSearch, normalizeForSlug } from "../config/shared/textNormalize";
+import { normalizeSubtype } from "../config/shared/wfmOrders";
 import type { TradeType, TradeDirection } from "../config/shared/statsTypes";
 import type { TradeMatchPayload } from "../config/shared/tradeMatch";
 
@@ -110,19 +111,21 @@ export async function matchTradeToOrdersWithCoverage(
   });
 
   matches.push(...(await matchRivenContracts(preparedItems, trade)));
+  // Auctions may already cover every item; the sell orders are then not needed.
+  const covered = () => ({ matches, complete: preparedItems.every((item) => item.remaining < 1) });
 
   let orders: { sell: NormalisedOrder[]; buy: NormalisedOrder[] };
   try {
     orders = await wfmOrders.getMyOrders();
   } catch (err) {
     log.warn("[Matcher] Failed to fetch orders:", String(err));
-    return partial(matches);
+    return covered();
   }
 
   const candidateOrders = trade.type === "sale" ? orders.sell : orders.buy;
   if (candidateOrders.length === 0) {
     log.info(`[Matcher] No ${trade.type === "sale" ? "sell" : "buy"} orders to match against`);
-    return partial(matches);
+    return covered();
   }
 
   const tradedCounts = new Map<string, number>();
@@ -172,6 +175,12 @@ export async function matchTradeToOrdersWithCoverage(
       matching = matching.filter((_, index) => rankMatches[index]);
     }
     if (matching.length === 0) continue;
+    // The trade log does not say whether the riven was revealed, so listings of
+    // both kinds are indistinguishable: better no match than the wrong one.
+    if (veiled && new Set(matching.map((order) => normalizeSubtype(order.subtype))).size > 1) {
+      log.info(`[Matcher] "${prepared.parsed.baseName}" is listed both unrevealed and revealed`);
+      continue;
+    }
 
     matching.sort((a: NormalisedOrder, b: NormalisedOrder) => {
       if (relevantItems.length === 1) {
@@ -268,6 +277,7 @@ async function matchRivenContracts(
       itemThumb: best.itemThumb,
       quantity: 1,
       platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
+      askPlatinum: best.platinum,
       partner: trade.partner,
       type: trade.type,
     });
