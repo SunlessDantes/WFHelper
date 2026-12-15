@@ -40,7 +40,7 @@ vi.mock("../../services/wfmContracts", () => ({
   getMyContracts: async ({ page = 1 }: { page?: number } = {}) => {
     const entry = hoisted.pages?.[page - 1];
     if (entry instanceof Error) throw entry;
-    return entry ?? { contracts: hoisted.contracts, hasMore: false };
+    return { page, ...(entry ?? { contracts: hoisted.contracts, hasMore: false }) };
   },
 }));
 vi.mock("../../services/wfmCatalog", () => ({
@@ -208,14 +208,24 @@ describe("price warning from the log", () => {
     expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
   });
 
-  it("warns against the twin whose rank the dialog names", async () => {
+  it("warns on the shared price of twins listed at other ranks than the dialog's", async () => {
     hoisted.contracts = [
-      auction(400, "auction-rank-0", "visio-critatis", 0),
+      auction(100, "auction-rank-0", "visio-critatis", 0),
       auction(100, "auction-rank-8", "visio-critatis", 8),
     ];
-    rivenDialog("1585.651", 1, 8);
+    rivenDialog("1585.651", 1, 0);
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
     expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("stays quiet for twins at ranks 8 and 0 when a rank-0 riven is offered", async () => {
+    hoisted.contracts = [
+      auction(400, "auction-rank-8", "visio-critatis", 8),
+      auction(100, "auction-rank-0", "visio-critatis", 0),
+    ];
+    rivenDialog("1585.661", 1, 0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
   });
 
   it("stays quiet for twins of one rank at different prices", async () => {

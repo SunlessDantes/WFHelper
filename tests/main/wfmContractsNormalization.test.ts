@@ -152,10 +152,19 @@ describe("wfmContracts normalization", () => {
     const extracted = __test__.extractContracts({ data: { unexpected: true } });
     expect(extracted).toEqual({
       rows: [],
+      recognised: false,
       page: 1,
       totalPages: null,
       hasMore: false,
     });
+  });
+
+  it("marks a recognised empty list as recognised, unlike an unknown shape", () => {
+    expect(__test__.extractContracts({ payload: { auctions: [] } }).recognised).toBe(true);
+    expect(__test__.extractContracts({ data: { contracts: [] } }).recognised).toBe(true);
+    expect(__test__.extractContracts([]).recognised).toBe(true);
+    expect(__test__.extractContracts({ payload: {} }).recognised).toBe(false);
+    expect(__test__.extractContracts(null).recognised).toBe(false);
   });
 
   it("tries the known auction endpoints before dead contract probes", () => {

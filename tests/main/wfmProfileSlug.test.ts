@@ -171,3 +171,24 @@ describe("signed-in account profile slug", () => {
     expect(v1Paths()).toContain("/profile/trade_partner/auctions?limit=40");
   });
 });
+
+describe("unrecognised auction pages", () => {
+  beforeEach(() => {
+    client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));
+  });
+
+  it("reads an unrecognised first page as an empty list", async () => {
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toMatchObject({
+      contracts: [],
+      hasMore: false,
+    });
+  });
+
+  it("refuses an unrecognised later page instead of calling it the end of the list", async () => {
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts({ page: 2 })).rejects.toThrow(/page 2/);
+  });
+});

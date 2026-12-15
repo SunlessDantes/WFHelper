@@ -269,6 +269,11 @@ async function fetchMyContracts(): Promise<{ contracts: Contract[]; complete: bo
       log.warn(`[Matcher] Failed to fetch riven auctions (page ${page}):`, String(err));
       return page === 1 ? null : incomplete();
     }
+    // A page that is not the one asked for would repeat or skip auctions.
+    if (page > 1 && result.page !== page) {
+      log.warn(`[Matcher] Asked for riven auction page ${page}, got ${result.page}`);
+      return incomplete();
+    }
     const known = byId.size;
     for (const contract of result.contracts) byId.set(contract.id, contract);
     if (!result.hasMore) return { contracts: [...byId.values()], complete: true };
@@ -304,77 +309,90 @@ async function matchRivenContracts(
   const priceOnly: WfmTradeMatch[] = [];
   const usedAuctionIds = new Set<string>();
   let unpriced = false;
-  for (const item of rivenItems) {
-    const { baseName, riven, rank } = item.parsed;
-    if (!riven) continue;
 
-    // A listing's rank can be stale (the seller ranked the riven up after listing
-    // it), so it only breaks ties and checks the weaker same-weapon fallback.
-    const rankFits = (contract: Contract) =>
-      rank == null || contract.modRank == null || contract.modRank === rank;
-    const weaponSlug = normalizeForSlug(riven.weapon);
-    const sameWeapon = contracts.filter(
+  const weaponContracts = (weaponSlug: string | null) =>
+    contracts.filter(
       (contract) =>
         !_recentlyClosedOrders.has(contract.id) &&
         !usedAuctionIds.has(contract.id) &&
         contract.weaponUrlName &&
         normalizeForSlug(contract.weaponUrlName) === weaponSlug,
     );
-    const suffixSlug = rivenSuffixKey(riven.suffix);
-    const exact = sameWeapon.filter(
+  const exactContracts = (sameWeapon: Contract[], suffixSlug: string | null) =>
+    sameWeapon.filter(
       (contract) => contract.rivenSuffix && rivenSuffixKey(contract.rivenSuffix) === suffixSlug,
     );
 
-    let candidates: Contract[];
-    if (exact.length > 1) {
-      // Twins: the rank may single one out. When it leaves none, every twin stays
-      // in play and none can be told from the others.
-      const byRank = exact.filter(rankFits);
-      candidates = byRank.length > 0 ? byRank : exact;
-    } else if (exact.length === 1) {
-      candidates = exact;
-    } else {
-      // A sole auction of the weapon stands in only when its roll is unknown: a
-      // known roll that differs is another riven.
-      const [sole] = sameWeapon;
-      const soleFits =
-        sameWeapon.length === 1 &&
-        (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? "")) &&
-        rankFits(sole);
-      candidates = soleFits ? [sole] : [];
-    }
-    if (candidates.length === 0) {
-      log.info(
-        `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
-      );
-      continue;
-    }
-
-    const best = candidates[0];
-    const priceTraded = rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum;
-    if (candidates.length > 1) {
-      // Same-named rivens of one rank cannot be told apart from the log: closing
-      // either could end the listing of the riven that was not sold.
-      if (candidates.some((contract) => contract.platinum !== best.platinum)) {
+  // Same-named auctions (same weapon and roll name) cannot be told apart from the
+  // log: the listed rank may be stale or set above the riven's own, so nothing
+  // else identifies the one sold. They are settled together, before any item
+  // reserves an auction, so the order of items and auctions changes nothing.
+  const twinsOf = (item: PreparedTradeItem): Contract[] => {
+    const riven = item.parsed.riven;
+    if (!riven) return [];
+    const exact = exactContracts(
+      weaponContracts(normalizeForSlug(riven.weapon)),
+      rivenSuffixKey(riven.suffix),
+    );
+    return exact.length > 1 ? exact : [];
+  };
+  const inTwinGroup = new Set<PreparedTradeItem>();
+  const twinGroups = new Map<string, { twins: Contract[]; items: PreparedTradeItem[] }>();
+  for (const item of rivenItems) {
+    const twins = twinsOf(item);
+    if (twins.length === 0 || !item.parsed.riven) continue;
+    const key = `${normalizeForSlug(item.parsed.riven.weapon)}|${rivenSuffixKey(item.parsed.riven.suffix)}`;
+    const group = twinGroups.get(key) ?? { twins, items: [] };
+    group.items.push(item);
+    inTwinGroup.add(item);
+    twinGroups.set(key, group);
+  }
+  for (const { twins, items: groupItems } of twinGroups.values()) {
+    const [first] = [...twins].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const sameAsk = twins.every((contract) => contract.platinum === first.platinum);
+    for (const item of groupItems) {
+      const { baseName } = item.parsed;
+      const units = item.remaining;
+      // Settled: the early return before the order lookup still happens.
+      item.remaining = 0;
+      if (!sameAsk) {
         unpriced = true;
         log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
         continue;
       }
       log.info(`[Matcher] Several "${baseName}" auctions ask the same price; not closing one`);
-      usedAuctionIds.add(best.id);
-      item.remaining = Math.max(0, item.remaining - 1);
       priceOnly.push({
         kind: "contract",
-        orderId: best.id,
+        orderId: first.id,
         itemName: baseName,
-        itemUrlName: best.weaponUrlName,
-        itemThumb: best.itemThumb,
-        quantity: 1,
-        platinum: priceTraded,
-        askPlatinum: best.platinum,
+        itemUrlName: first.weaponUrlName,
+        itemThumb: first.itemThumb,
+        quantity: Math.max(1, units),
+        platinum: rivenItems.length === 1 ? trade.platChange || first.platinum : first.platinum,
+        askPlatinum: first.platinum,
         partner: trade.partner,
         type: trade.type,
       });
+    }
+  }
+
+  for (const item of rivenItems) {
+    const { baseName, riven } = item.parsed;
+    if (!riven || inTwinGroup.has(item) || item.remaining < 1) continue;
+
+    const sameWeapon = weaponContracts(normalizeForSlug(riven.weapon));
+    const suffixSlug = rivenSuffixKey(riven.suffix);
+    const [exact] = exactContracts(sameWeapon, suffixSlug);
+    // A sole auction of the weapon stands in only when its roll is unknown: a
+    // known roll that differs is another riven.
+    const [sole] = sameWeapon;
+    const soleFits =
+      sameWeapon.length === 1 && (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? ""));
+    const best = exact || (soleFits ? sole : null);
+    if (!best) {
+      log.info(
+        `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
+      );
       continue;
     }
 
@@ -387,7 +405,7 @@ async function matchRivenContracts(
       itemUrlName: best.weaponUrlName,
       itemThumb: best.itemThumb,
       quantity: 1,
-      platinum: priceTraded,
+      platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
       askPlatinum: best.platinum,
       partner: trade.partner,
       type: trade.type,

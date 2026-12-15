@@ -32,6 +32,8 @@ interface PageInfo {
 
 interface ExtractedContracts extends PageInfo {
   rows: Record<string, unknown>[];
+  /** False when the body held no recognisable list: an empty page, but not a real one. */
+  recognised: boolean;
 }
 
 interface EndpointCandidate {
@@ -214,28 +216,45 @@ function extractContracts(data: unknown): ExtractedContracts {
 
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
-      return { rows: candidate as Record<string, unknown>[], ...parsePageInfo(root) };
+      return {
+        rows: candidate as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(root),
+      };
     }
 
     if (!candidate || typeof candidate !== "object") continue;
     const c = candidate as Record<string, unknown>;
 
     if (Array.isArray(c.contracts)) {
-      return { rows: c.contracts as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.contracts as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
     if (Array.isArray(c.auctions)) {
-      return { rows: c.auctions as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.auctions as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
     if (Array.isArray(c.items)) {
-      return { rows: c.items as Record<string, unknown>[], ...parsePageInfo(c) };
+      return { rows: c.items as Record<string, unknown>[], recognised: true, ...parsePageInfo(c) };
     }
     if (Array.isArray(c.results)) {
-      return { rows: c.results as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.results as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
   }
 
   return {
     rows: [],
+    recognised: false,
     page: DEFAULT_PAGE,
     totalPages: null,
     hasMore: false,
@@ -357,6 +376,11 @@ export async function getMyContracts({
     try {
       const data = await invokeCandidate(candidate.api, path);
       const extracted = extractContracts(data);
+      // A first page that reads as empty is an account with no auctions; a later
+      // page that does is a truncated list, which a caller must not take as the end.
+      if (!extracted.recognised && safePage > 1) {
+        throw new Error(`Unrecognised contracts response for page ${safePage}.`);
+      }
       const contracts = extracted.rows
         .map(normalizeContract)
         .filter((row): row is WfmContract => row != null);
