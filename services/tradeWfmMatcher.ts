@@ -85,11 +85,21 @@ export async function matchTradeToOrders(trade: ParsedTradeForMatching): Promise
   return (await matchTradeToOrdersWithCoverage(trade)).matches;
 }
 
+interface MatchCoverage {
+  /** Listings identified as the ones sold: safe to close. */
+  matches: WfmTradeMatch[];
+  /** Auctions that cannot be told apart but ask the same price: good for judging
+   *  the offer, never for closing. */
+  priceOnly: WfmTradeMatch[];
+  /** Whether the matches and price-only auctions cover every traded item. */
+  complete: boolean;
+}
+
 /** The matches, and whether they cover every traded item (for the price check). */
 export async function matchTradeToOrdersWithCoverage(
   trade: ParsedTradeForMatching,
-): Promise<{ matches: WfmTradeMatch[]; complete: boolean }> {
-  const partial = (matches: WfmTradeMatch[]) => ({ matches, complete: false });
+): Promise<MatchCoverage> {
+  const partial = (matches: WfmTradeMatch[]) => ({ matches, priceOnly: [], complete: false });
   if (!wfmSession.getToken()) {
     log.info("[Matcher] Skipping - not logged in to WFM");
     return partial([]);
@@ -124,6 +134,7 @@ export async function matchTradeToOrdersWithCoverage(
   // An auction that cannot be told from another of a different price has no price to judge.
   const covered = () => ({
     matches,
+    priceOnly: rivenResult.priceOnly,
     complete: !rivenResult.unpriced && preparedItems.every((item) => item.remaining < 1),
   });
   // Auctions may already cover every item; the sell orders are then not needed.
@@ -241,16 +252,18 @@ export async function matchTradeToOrdersWithCoverage(
   return covered();
 }
 
+type Contract = Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"][number];
+
 async function matchRivenContracts(
   items: PreparedTradeItem[],
   trade: ParsedTradeForMatching,
-): Promise<{ matches: WfmTradeMatch[]; unpriced: boolean }> {
-  const none = { matches: [], unpriced: false };
+): Promise<{ matches: WfmTradeMatch[]; priceOnly: WfmTradeMatch[]; unpriced: boolean }> {
+  const none = { matches: [], priceOnly: [], unpriced: false };
   if (trade.type !== "sale") return none;
   const rivenItems = items.filter((item) => item.parsed.riven);
   if (rivenItems.length === 0) return none;
 
-  let contracts: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"];
+  let contracts: Contract[];
   try {
     contracts = (await wfmContracts.getMyContracts({ limit: CONTRACT_PAGE_LIMIT })).contracts;
   } catch (err) {
@@ -259,12 +272,16 @@ async function matchRivenContracts(
   }
 
   const matches: WfmTradeMatch[] = [];
+  const priceOnly: WfmTradeMatch[] = [];
   const usedAuctionIds = new Set<string>();
   let unpriced = false;
   for (const item of rivenItems) {
-    const { baseName, riven } = item.parsed;
+    const { baseName, riven, rank } = item.parsed;
     if (!riven) continue;
 
+    // An auction of unknown rank may still be this riven; a known rank must agree.
+    const rankFits = (contract: Contract) =>
+      rank == null || contract.modRank == null || contract.modRank === rank;
     const weaponSlug = normalizeForSlug(riven.weapon);
     const sameWeapon = contracts.filter(
       (contract) =>
@@ -277,25 +294,55 @@ async function matchRivenContracts(
     const exact = sameWeapon.filter(
       (contract) => contract.rivenSuffix && rivenSuffixKey(contract.rivenSuffix) === suffixSlug,
     );
-    // A sole auction of the weapon stands in only when its roll is unknown: a
-    // known roll that differs is another riven.
-    const [sole] = sameWeapon;
-    const soleFits =
-      sameWeapon.length === 1 && (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? ""));
-    const best = exact[0] || (soleFits ? sole : null);
-    if (!best) {
+
+    let candidates: Contract[];
+    if (exact.length > 0) {
+      candidates = exact.filter(rankFits);
+    } else {
+      // A sole auction of the weapon stands in only when its roll is unknown: a
+      // known roll that differs is another riven.
+      const [sole] = sameWeapon;
+      const soleFits =
+        sameWeapon.length === 1 &&
+        (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? "")) &&
+        rankFits(sole);
+      candidates = soleFits ? [sole] : [];
+    }
+    if (candidates.length === 0) {
       log.info(
         `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
       );
       continue;
     }
 
-    // Same-named rivens at different prices cannot be told apart from the log.
-    const ambiguous = exact.some((contract) => contract.platinum !== best.platinum);
-    if (ambiguous) {
-      unpriced = true;
-      log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
+    const best = candidates[0];
+    const priceTraded = rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum;
+    if (candidates.length > 1) {
+      // Same-named rivens of one rank cannot be told apart from the log: closing
+      // either could end the listing of the riven that was not sold.
+      if (candidates.some((contract) => contract.platinum !== best.platinum)) {
+        unpriced = true;
+        log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
+        continue;
+      }
+      log.info(`[Matcher] Several "${baseName}" auctions ask the same price; not closing one`);
+      usedAuctionIds.add(best.id);
+      item.remaining = Math.max(0, item.remaining - 1);
+      priceOnly.push({
+        kind: "contract",
+        orderId: best.id,
+        itemName: baseName,
+        itemUrlName: best.weaponUrlName,
+        itemThumb: best.itemThumb,
+        quantity: 1,
+        platinum: priceTraded,
+        askPlatinum: best.platinum,
+        partner: trade.partner,
+        type: trade.type,
+      });
+      continue;
     }
+
     usedAuctionIds.add(best.id);
     item.remaining = Math.max(0, item.remaining - 1);
     matches.push({
@@ -305,13 +352,13 @@ async function matchRivenContracts(
       itemUrlName: best.weaponUrlName,
       itemThumb: best.itemThumb,
       quantity: 1,
-      platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
-      ...(ambiguous ? {} : { askPlatinum: best.platinum }),
+      platinum: priceTraded,
+      askPlatinum: best.platinum,
       partner: trade.partner,
       type: trade.type,
     });
   }
-  return { matches, unpriced };
+  return { matches, priceOnly, unpriced };
 }
 
 interface SetMatchResult {

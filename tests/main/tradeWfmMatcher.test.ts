@@ -1534,37 +1534,89 @@ describe("tradeWfmMatcher", () => {
     });
 
     describe("same-named auctions", () => {
-      const twin = (id: string, platinum: number) =>
-        contract({ id, weaponUrlName: "rubico", rivenSuffix: "visio-critatis", platinum });
-      const listed = (...contracts: Contract[]) =>
-        mockGetMyContracts.mockResolvedValue({
-          contracts,
-          page: 1,
-          totalPages: null,
-          hasMore: false,
+      const twin = (id: string, platinum: number, modRank: number | null = 0) =>
+        contract({
+          id,
+          weaponUrlName: "rubico",
+          rivenSuffix: "visio-critatis",
+          platinum,
+          modRank,
         });
+      const page = (contracts: Contract[], hasMore: boolean) => ({
+        contracts,
+        page: 1,
+        totalPages: null,
+        hasMore,
+      });
+      const listed = (...contracts: Contract[]) =>
+        mockGetMyContracts.mockResolvedValue(page(contracts, false));
+      const rankedSale = (rank: number) => ({
+        ...rivenSale,
+        items: [
+          { ...rivenSale.items[0], displayName: `Rubico Visio-Critatis (RIVEN RANK ${rank})` },
+        ],
+      });
 
       it.each([
         { label: "cheaper first", ids: [100, 400] },
         { label: "dearer first", ids: [400, 100] },
-      ])("leaves the riven unpriced when the prices differ, $label", async ({ ids }) => {
+      ])("closes nothing and prices nothing when the prices differ, $label", async ({ ids }) => {
         listed(twin("auction-a", ids[0]), twin("auction-b", ids[1]));
 
         const result = await matchTradeToOrdersWithCoverage(rivenSale);
 
         expect(result.complete).toBe(false);
-        expect(result.matches).toHaveLength(1);
-        expect(result.matches[0].orderId).toBe("auction-a");
-        expect(result.matches[0].askPlatinum).toBeUndefined();
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly).toEqual([]);
       });
 
-      it("prices the riven when the same-named auctions ask the same", async () => {
+      it("prices but never closes the riven when the same-named auctions ask the same", async () => {
         listed(twin("auction-a", 100), twin("auction-b", 100));
 
         const result = await matchTradeToOrdersWithCoverage(rivenSale);
 
         expect(result.complete).toBe(true);
-        expect(result.matches[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+        expect(await matchTradeToOrders(rivenSale)).toEqual([]);
+      });
+
+      it("picks the twin whose rank the dialog names", async () => {
+        listed(twin("auction-rank-0", 100, 0), twin("auction-rank-8", 400, 8));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.complete).toBe(true);
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0]).toMatchObject({ orderId: "auction-rank-8", askPlatinum: 400 });
+        expect(result.priceOnly).toEqual([]);
+      });
+
+      it("keeps an auction of unknown rank among the candidates", async () => {
+        listed(twin("auction-unknown", 100, null), twin("auction-rank-8", 400, 8));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toEqual([]);
+        expect(result.complete).toBe(false);
+      });
+
+      it("does not match a lone same-named auction of another rank", async () => {
+        listed(twin("auction-rank-0", 100, 0));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly).toEqual([]);
+        expect(result.complete).toBe(false);
+      });
+
+      it("does not match the sole auction of the weapon when its rank differs", async () => {
+        mockGetMyContracts.mockResolvedValue(
+          page([contract({ id: "auction-solo", weaponUrlName: "rubico", modRank: 0 })], false),
+        );
+
+        expect((await matchTradeToOrdersWithCoverage(rankedSale(8))).matches).toEqual([]);
       });
     });
 

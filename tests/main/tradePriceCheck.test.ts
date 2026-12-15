@@ -86,8 +86,13 @@ function order(
 
 const ORIGINAL_PLATFORM = process.platform;
 
-function auction(platinum: number, id = "auction-1", rivenSuffix = "visio-critatis") {
-  return { id, weaponUrlName: "rubico", rivenSuffix, itemThumb: null, platinum };
+function auction(
+  platinum: number,
+  id = "auction-1",
+  rivenSuffix = "visio-critatis",
+  modRank: number | null = null,
+) {
+  return { id, weaponUrlName: "rubico", rivenSuffix, itemThumb: null, platinum, modRank };
 }
 
 describe("price warning from the log", () => {
@@ -150,8 +155,8 @@ describe("price warning from the log", () => {
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
   });
 
-  const rivenDialog = (stamp: string, platinum: number) =>
-    append(saleDialog(stamp, "Rubico Visio-Critatis (RIVEN RANK 0)", "Buyer", platinum));
+  const rivenDialog = (stamp: string, platinum: number, rank = 0) =>
+    append(saleDialog(stamp, `Rubico Visio-Critatis (RIVEN RANK ${rank})`, "Buyer", platinum));
 
   it.each([
     { label: "alone", stamp: "1085.651", orders: [] as unknown[] },
@@ -194,6 +199,33 @@ describe("price warning from the log", () => {
     rivenDialog("1385.651", 1);
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
     expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("warns against the twin whose rank the dialog names", async () => {
+    hoisted.contracts = [
+      auction(400, "auction-rank-0", "visio-critatis", 0),
+      auction(100, "auction-rank-8", "visio-critatis", 8),
+    ];
+    rivenDialog("1585.651", 1, 8);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("stays quiet for twins of one rank at different prices", async () => {
+    hoisted.contracts = [
+      auction(100, "auction-a", "visio-critatis", 8),
+      auction(400, "auction-b", "visio-critatis", 8),
+    ];
+    rivenDialog("1585.751", 1, 8);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the only auction of that roll has another rank", async () => {
+    hoisted.contracts = [auction(500, "auction-rank-0", "visio-critatis", 0)];
+    rivenDialog("1585.851", 1, 8);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
   });
 
   it("matches an auction whose suffix carries an accent the dialog lacks", async () => {
