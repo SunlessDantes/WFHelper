@@ -1769,16 +1769,46 @@ describe("tradeWfmMatcher", () => {
           expect(result.complete).toBe(false);
         });
 
+        // Echoes the page asked for, so the paging guards are not what stops it.
+        const endlessPages = () => {
+          let served = 0;
+          mockGetMyContracts.mockImplementation(async (query?: { page?: number }) => {
+            const asked = query?.page ?? 1;
+            // A guard so a missing cap fails the test instead of hanging it.
+            if (++served > 50) throw new Error("page cap not enforced");
+            return {
+              contracts: [other(`auction-${asked}`)],
+              page: asked,
+              totalPages: null,
+              hasMore: true,
+            };
+          });
+        };
+
         it("does not trust a list that never reaches its last page", async () => {
-          let next = 0;
-          mockGetMyContracts.mockImplementation(async () =>
-            page([twin(`auction-${next++}`, 100 + next)], true),
+          endlessPages();
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(10);
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("trusts a list whose page 10 is the last", async () => {
+          mockGetMyContracts.mockImplementation(async (query?: { page?: number }) =>
+            (query?.page ?? 1) === 10
+              ? { ...page([twin("auction-late", 250)], false), page: 10 }
+              : { ...page([other(`auction-${query?.page ?? 1}`)], true), page: query?.page ?? 1 },
           );
 
           const result = await matchTradeToOrdersWithCoverage(rivenSale);
 
-          expect(result.matches).toEqual([]);
-          expect(mockGetMyContracts.mock.calls.length).toBeLessThanOrEqual(10);
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(10);
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0]).toMatchObject({ orderId: "auction-late", askPlatinum: 250 });
+          expect(result.complete).toBe(true);
         });
       });
     });
