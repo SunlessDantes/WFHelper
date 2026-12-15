@@ -8,10 +8,61 @@ import {
   type ElectronTestHarness,
 } from "./electronTestHarness";
 import { createOfflineScenario } from "./offlineScenario";
+import { WFM_PRICE_BASIS } from "../config/shared/wfmStats";
 
 const GALLIUM = "/Lotus/Types/Items/MiscItems/Gallium";
 const FORMA = "/Lotus/Types/Items/MiscItems/Forma";
 const LANZO = "/Lotus/Types/Restoratives/Consumable/SpearFishingSpear";
+
+// Ostron sells these for standing. Prices differ so Platinum and Plat / standing
+// disagree: the Bond costs twice the standing of an Exodia arcane.
+const EXODIA = "/Lotus/Upgrades/CosmeticEnhancers/Offensive";
+const MARKET = [
+  {
+    path: `${EXODIA}/ChannelKillEnergyRate`,
+    slug: "exodia_brave",
+    name: "Exodia Brave",
+    plat: 120,
+  },
+  { path: `${EXODIA}/FinisherLifesteal`, slug: "exodia_might", name: "Exodia Might", plat: 80 },
+  { path: `${EXODIA}/CritChannelingDamage`, slug: "exodia_valor", name: "Exodia Valor", plat: 45 },
+  {
+    path: "/Lotus/Types/Sentinels/SentinelPrecepts/VoidBond/MutualNourishment",
+    slug: "restorative_bond",
+    name: "Restorative Bond",
+    plat: 150,
+  },
+];
+const [BRAVE, MIGHT, VALOR, BOND] = MARKET.map((item) => item.path);
+const BACKEND = "^https://api\\.wfhelper\\.com/v1";
+
+/** The backend routes the renderer prices Ostron's tradable offerings through. */
+const marketResponses = [
+  {
+    pattern: `${BACKEND}/wfm-items(?:\\?|$)`,
+    status: 200,
+    body: {
+      ok: true,
+      items: MARKET.map(({ path, slug, name }) => ({
+        slug,
+        item_name: name,
+        gameRef: path,
+        maxRank: path === BOND ? 3 : 5,
+        thumb: `items/images/en/thumbs/${slug}.0.128x128.png`,
+      })),
+    },
+  },
+  ...MARKET.map(({ slug, plat }) => ({
+    pattern: `${BACKEND}/prices/${slug}(?:\\?|$)`,
+    status: 200,
+    body: {
+      ok: true,
+      data: { slug, median: plat, rank: null, priceBasis: WFM_PRICE_BASIS, timestamp: 1 },
+    },
+  })),
+  // Every other tradable item has no recent sales.
+  { pattern: `${BACKEND}/(?:prices|meta)/`, status: 404, body: { ok: false } },
+];
 
 async function selectSection(detail: Locator, key: "ranks" | "offerings" | "vendor") {
   await detail.locator(`[data-syndicate-section-tab="${key}"]`).click();
@@ -30,7 +81,7 @@ test.describe("Syndicates", () => {
   let page: Page;
 
   test.beforeAll(async () => {
-    scenario = createOfflineScenario("world-darvo");
+    scenario = createOfflineScenario("world-darvo", marketResponses);
     harness = await launchElectronTestHarness("wfh-syndicates-e2e-", {
       ...scenario,
       inventory: {
@@ -150,6 +201,103 @@ test.describe("Syndicates", () => {
     await panel.locator("[data-offerings-hide-owned]").check();
     await expect(spear).toHaveCount(0);
     await expect(rows).toHaveCount(total - 1);
+  });
+
+  test("offerings show platinum and sort by it or by platinum per standing", async () => {
+    const testInfo = test.info();
+    await setWindowSize(harness, 1280, 900);
+    const panel = await openOstronOfferings();
+    const rows = panel.locator("[data-offering]");
+    const total = await rows.count();
+    const row = (path: string) => panel.locator(`[data-offering="${path}"]`);
+    const order = () =>
+      rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-offering")));
+    const sort = (key: "rank" | "plat" | "platPerStanding") =>
+      panel.locator(`[data-offerings-sort] [data-segment-value="${key}"]`);
+
+    // Prices arrive through the Inventory's hydration queue after the section opens.
+    await expect(row(BRAVE).locator("[data-offering-value]")).toContainText("120");
+    await expect(row(BRAVE).locator("[data-offering-per-standing]")).toHaveText(
+      "12.0p / 1k standing",
+    );
+    await expect(row(BOND).locator("[data-offering-per-standing]")).toHaveText(
+      "7.5p / 1k standing",
+    );
+    // Not for sale on warframe.market, so no value at all.
+    await expect(row(LANZO).locator("[data-offering-value]")).toHaveCount(0);
+    await expect(sort("rank")).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.locator("[data-offerings-group]").nth(1)).toBeVisible();
+
+    await sort("plat").click();
+    const sorted = panel.locator('[data-offerings-sorted="plat"]');
+    await expect(sorted).toBeVisible();
+    await expect(panel.locator("[data-offerings-group]")).toHaveCount(0);
+    await expect(rows).toHaveCount(total);
+    expect((await order()).slice(0, 4)).toEqual([BOND, BRAVE, MIGHT, VALOR]);
+    // Unpriced items follow in their rank order, and rank is named on each row.
+    const grouped = panel.locator("[data-offering-rank-required]");
+    await expect(grouped.first()).toBeVisible();
+    await expect(row(BRAVE)).toHaveAttribute("data-locked");
+    await expect(row(BRAVE).locator("[data-offering-rank-required]")).toHaveText("Reach Rank 5");
+    await expect(row(BRAVE)).toHaveClass(/opacity-70/);
+
+    await sort("platPerStanding").click();
+    await expect(panel.locator('[data-offerings-sorted="platPerStanding"]')).toBeVisible();
+    expect((await order()).slice(0, 4)).toEqual([BRAVE, MIGHT, BOND, VALOR]);
+
+    // Filters still apply to the flat list.
+    await panel.locator('[data-offerings-type="arcanes"]').click();
+    await expect(rows).toHaveCount(6);
+    expect((await order()).slice(0, 3)).toEqual([BRAVE, MIGHT, VALOR]);
+    await panel.locator('[data-offerings-type="all"]').click();
+    await panel.locator("[data-offerings-search]").fill("bond");
+    await expect(rows).toHaveCount(5);
+    expect((await order())[0]).toBe(BOND);
+    await panel.locator("[data-offerings-search]").fill("");
+    await expect(rows).toHaveCount(total);
+
+    // The choice survives a reload.
+    expect(await page.evaluate(() => localStorage.getItem("syndicates-offering-sort"))).toBe(
+      "platPerStanding",
+    );
+    await reloadView();
+    // The open syndicate and section come back with the view.
+    const reloaded = view().locator('[data-syndicate-section="offerings"]');
+    await expect(reloaded).toBeVisible({ timeout: 30_000 });
+    await expect(
+      reloaded.locator('[data-offerings-sort] [data-segment-value="platPerStanding"]'),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(reloaded.locator('[data-offerings-sorted="platPerStanding"]')).toBeVisible();
+    await expect.poll(async () => (await order()).slice(0, 4)).toEqual([BRAVE, MIGHT, BOND, VALOR]);
+
+    await reloaded.locator("[data-offerings-search]").scrollIntoViewIfNeeded();
+    // Icons load lazily; wait for the ones on screen so the screenshot shows the real rows.
+    await expect
+      .poll(() =>
+        reloaded
+          .locator("[data-offering] img")
+          .evaluateAll((els) =>
+            els
+              .filter((el) => el.getBoundingClientRect().top < window.innerHeight)
+              .every((el) => (el as HTMLImageElement).complete),
+          ),
+      )
+      .toBe(true);
+    const shot = testInfo.outputPath("syndicate-offerings-sorted.png");
+    await page.screenshot({ path: shot });
+    await testInfo.attach("syndicate-offerings-sorted.png", {
+      path: shot,
+      contentType: "image/png",
+    });
+
+    await sort("rank").click();
+    await expect(reloaded.locator("[data-offerings-sorted]")).toHaveCount(0);
+    expect(await reloaded.locator("[data-offerings-group]").count()).toBeGreaterThan(1);
+    await expect(rows).toHaveCount(total);
+    await expect(reloaded.locator("[data-offering-rank-required]")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("syndicates-offering-sort"))).toBe(
+      "rank",
+    );
   });
 
   test("Escape closes the offering's item modal and keeps Ostron offerings open", async () => {
