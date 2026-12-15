@@ -18,11 +18,20 @@ export interface HydrationTask {
   item: InventoryBaseItem;
   lookup: WfmItemsLookup;
   needs: MetricNeeds;
+  /** Who queued the task, so that caller can withdraw what has not started yet. */
+  owner?: string;
 }
 
 export interface InventoryHydrationController {
   metricsByKey: Readable<Record<string, ItemMetrics>>;
-  enqueue: (items: InventoryBaseItem[], lookup: WfmItemsLookup, needs: MetricNeeds) => void;
+  enqueue: (
+    items: InventoryBaseItem[],
+    lookup: WfmItemsLookup,
+    needs: MetricNeeds,
+    owner?: string,
+  ) => void;
+  /** Drop the queued, not yet started, tasks an owner added. Work in flight finishes. */
+  cancel: (owner: string) => void;
   /** Pause processing but keep cached metrics. */
   pause: () => void;
   /** Resume processing after a pause. */

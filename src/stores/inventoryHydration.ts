@@ -17,7 +17,7 @@ import {
   priceRetryKey,
   itemPriceRank,
   orderRetryKey,
-  hasResolvedPrice,
+  isPriceResolved,
   hasRankPairCoverage,
 } from "./hydration/hydrationHelpers.js";
 import {
@@ -153,6 +153,7 @@ export function createInventoryHydrationController(): InventoryHydrationControll
     items: InventoryBaseItem[],
     lookup: WfmItemsLookup,
     needs: MetricNeeds,
+    owner?: string,
   ): void {
     let appended = false;
 
@@ -224,8 +225,9 @@ export function createInventoryHydrationController(): InventoryHydrationControll
             wtbR0: ordersR0?.wtb ?? null,
             wtsRmax: ordersRmax?.wts ?? null,
             wtbRmax: ordersRmax?.wtb ?? null,
-            hasOrdersR0: !needs.orders || ordersR0 != null || !allowNetworkFetch,
-            hasOrdersRmax: !needs.orders || ordersRmax != null || !allowNetworkFetch,
+            // Order flags only vouch for summaries the request actually asked for.
+            hasOrdersR0: needs.orders && (ordersR0 != null || !allowNetworkFetch),
+            hasOrdersRmax: needs.orders && (ordersRmax != null || !allowNetworkFetch),
             priceRank: requestedRank,
             ducats: null,
             slug,
@@ -241,7 +243,7 @@ export function createInventoryHydrationController(): InventoryHydrationControll
 
       if (
         existing &&
-        (!needs.price || (!rankMismatch && hasResolvedPrice(existing) && rankPairCovered)) &&
+        (!needs.price || (!rankMismatch && isPriceResolved(existing, needs) && rankPairCovered)) &&
         (!needs.ducats || existing.hasDucats) &&
         (!needsIcon || iconReady) &&
         !retryMissingDucats &&
@@ -252,7 +254,7 @@ export function createInventoryHydrationController(): InventoryHydrationControll
       }
 
       queuedMetricKeys.add(key);
-      hydrationQueue.push({ key, item, lookup, needs });
+      hydrationQueue.push({ key, item, lookup, needs, ...(owner ? { owner } : {}) });
       appended = true;
     }
 
@@ -266,6 +268,13 @@ export function createInventoryHydrationController(): InventoryHydrationControll
       subscribe: metricsByKeyStore.subscribe,
     },
     enqueue: queueTasks,
+    cancel(owner) {
+      hydrationQueue = hydrationQueue.filter((task) => {
+        if (task.owner !== owner) return true;
+        queuedMetricKeys.delete(task.key);
+        return false;
+      });
+    },
     pause() {
       isMounted = false;
     },

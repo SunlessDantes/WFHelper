@@ -5,6 +5,8 @@ import {
   resolveRankedMaxRank,
   itemPriceRank,
   hasResolvedPrice,
+  hasPriceValue,
+  isPriceResolved,
   hasRankPairCoverage,
   isActiveOrderStatus,
 } from "../../../../src/stores/hydration/hydrationHelpers.js";
@@ -150,7 +152,42 @@ describe("hasResolvedPrice", () => {
   });
 });
 
+describe("isPriceResolved", () => {
+  const stamped = makeMetrics({ hasPrice: true });
+
+  it("takes a price flag with no number as an answer when the network is off", () => {
+    expect(isPriceResolved(stamped, {})).toBe(true);
+    expect(isPriceResolved(stamped, { network: false })).toBe(true);
+  });
+
+  it("wants a number once the request may use the network", () => {
+    expect(hasPriceValue(stamped)).toBe(false);
+    expect(isPriceResolved(stamped, { network: true })).toBe(false);
+    expect(isPriceResolved(makeMetrics({ hasPrice: true, platinum: 12 }), { network: true })).toBe(
+      true,
+    );
+    expect(
+      isPriceResolved(makeMetrics({ hasPrice: true, platinumRmax: 12 }), { network: true }),
+    ).toBe(true);
+  });
+
+  it("is false for a missing metric either way", () => {
+    expect(isPriceResolved(undefined, {})).toBe(false);
+    expect(isPriceResolved(undefined, { network: true })).toBe(false);
+  });
+});
+
 describe("hasRankPairCoverage", () => {
+  it("needs only the rank-0 price when the request is rank-0 only", () => {
+    const metric = makeMetrics({ hasPriceR0: true, hasPriceRmax: false });
+    const mod = makeItem({ inventoryGroup: "mods" });
+    expect(hasRankPairCoverage(metric, mod, { rankZeroOnly: true })).toBe(true);
+    expect(hasRankPairCoverage(metric, mod, {})).toBe(false);
+    expect(
+      hasRankPairCoverage(makeMetrics({ hasPriceR0: false }), mod, { rankZeroOnly: true }),
+    ).toBe(false);
+  });
+
   it("returns true for non-ranked groups (always covered)", () => {
     expect(hasRankPairCoverage(undefined, makeItem({ inventoryGroup: "misc" }), {})).toBe(true);
   });

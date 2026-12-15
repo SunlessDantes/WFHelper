@@ -163,6 +163,121 @@ describe("hydrateItemMetrics", () => {
     });
   });
 
+  it("fetches the orders of a metric whose order flags have no summary behind them", async () => {
+    vi.clearAllMocks();
+    const { hydrateItemMetrics } =
+      await import("../../../../src/stores/hydration/hydrateItemMetrics.js");
+    const flagged: ItemMetrics = {
+      platinum: 12,
+      platinumR0: 12,
+      platinumRmax: 45,
+      hasPriceR0: true,
+      hasPriceRmax: true,
+      hasOrdersR0: true,
+      hasOrdersRmax: true,
+      priceRank: 0,
+      ducats: null,
+      slug: "high_noon",
+      thumb: null,
+      icon: null,
+      hasPrice: true,
+      hasDucats: true,
+      hasMeta: true,
+    };
+    fetchOrderSummaryBySlugMock.mockResolvedValue({
+      status: "ok",
+      data: { slug: "high_noon", rank: 0, wts: 30, wtb: 20, timestamp: Date.now() },
+    });
+    const ask = (needs: MetricNeeds) =>
+      hydrateItemMetrics(
+        makeContext(
+          () => {},
+          () => flagged,
+        ),
+        makeItem(),
+        {},
+        needs,
+      );
+
+    // Without the network the flags stand.
+    await ask({ price: true, ducats: false, orders: true });
+    expect(fetchOrderSummaryBySlugMock).not.toHaveBeenCalled();
+
+    await ask({ price: true, ducats: false, orders: true, network: true });
+    expect(fetchOrderSummaryBySlugMock).toHaveBeenCalledWith("high_noon", { rank: 0 });
+    expect(fetchOrderSummaryBySlugMock).toHaveBeenCalledWith("high_noon", { rank: 3 });
+  });
+
+  it("leaves a metric alone when orders were not asked for", async () => {
+    vi.clearAllMocks();
+    const { hydrateItemMetrics } =
+      await import("../../../../src/stores/hydration/hydrateItemMetrics.js");
+    const flagged: ItemMetrics = {
+      platinum: 12,
+      platinumR0: 12,
+      platinumRmax: 45,
+      hasPriceR0: true,
+      hasPriceRmax: true,
+      priceRank: 0,
+      ducats: null,
+      slug: "high_noon",
+      thumb: null,
+      icon: null,
+      hasPrice: true,
+      hasDucats: true,
+      hasMeta: true,
+    };
+    await hydrateItemMetrics(
+      makeContext(
+        () => {},
+        () => flagged,
+      ),
+      makeItem(),
+      {},
+      { price: true, ducats: false, orders: false, network: true },
+    );
+    expect(fetchOrderSummaryBySlugMock).not.toHaveBeenCalled();
+    expect(fetchPriceBySlugMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches only the rank-0 price of a ranked item when the request is rank-0 only", async () => {
+    vi.clearAllMocks();
+    const { hydrateItemMetrics } =
+      await import("../../../../src/stores/hydration/hydrateItemMetrics.js");
+    let patched: ItemMetrics | null = null;
+    fetchPriceBySlugMock.mockImplementation(async (slug: string, options: { rank?: number }) => ({
+      status: "ok",
+      slug,
+      median: options.rank === 3 ? 45 : 12,
+      timestamp: Date.now(),
+    }));
+
+    await hydrateItemMetrics(
+      makeContext((metric) => {
+        patched = metric;
+      }),
+      makeItem(),
+      {},
+      { price: true, ducats: false, orders: false, network: true, rankZeroOnly: true },
+    );
+
+    expect(fetchPriceBySlugMock).toHaveBeenCalledWith(
+      "high_noon",
+      expect.objectContaining({ rank: 0 }),
+    );
+    expect(fetchPriceBySlugMock).not.toHaveBeenCalledWith(
+      "high_noon",
+      expect.objectContaining({ rank: 3 }),
+    );
+    expect(patched).toMatchObject({
+      platinum: 12,
+      platinumR0: 12,
+      platinumRmax: null,
+      hasPriceR0: true,
+      hasPriceRmax: false,
+    });
+  });
+
   it("prices relic rows from the subtype order summary, not the price route", async () => {
     vi.clearAllMocks();
     const { hydrateItemMetrics } =
