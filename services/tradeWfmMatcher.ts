@@ -29,6 +29,8 @@ type WfmTradeMatch = TradeMatchPayload;
 const _recentlyClosedOrders = new Map<string, number>();
 const CLOSE_DEDUP_MS = 30_000;
 const CONTRACT_PAGE_LIMIT = 100;
+// A hard stop so a paging bug on the WFM side cannot spin the fetch forever.
+const CONTRACT_PAGE_CAP = 10;
 
 function normalizeName(name: string): string {
   return normalizeForSearch(name.replace(/ Blueprint$/i, ""));
@@ -254,6 +256,31 @@ export async function matchTradeToOrdersWithCoverage(
 
 type Contract = Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"][number];
 
+/** Every auction of the seller, following the pages. `complete` is false when a
+ *  later page failed or the cap was hit, so a twin may be hiding past the end. */
+async function fetchMyContracts(): Promise<{ contracts: Contract[]; complete: boolean } | null> {
+  const byId = new Map<string, Contract>();
+  const incomplete = () => ({ contracts: [...byId.values()], complete: false });
+  for (let page = 1; page <= CONTRACT_PAGE_CAP; page++) {
+    let result: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>;
+    try {
+      result = await wfmContracts.getMyContracts({ page, limit: CONTRACT_PAGE_LIMIT });
+    } catch (err) {
+      log.warn(`[Matcher] Failed to fetch riven auctions (page ${page}):`, String(err));
+      return page === 1 ? null : incomplete();
+    }
+    const known = byId.size;
+    for (const contract of result.contracts) byId.set(contract.id, contract);
+    if (!result.hasMore) return { contracts: [...byId.values()], complete: true };
+    if (byId.size === known) {
+      log.warn(`[Matcher] Riven auction page ${page} added nothing but claims more pages`);
+      return incomplete();
+    }
+  }
+  log.warn(`[Matcher] Riven auctions exceed ${CONTRACT_PAGE_CAP} pages`);
+  return incomplete();
+}
+
 async function matchRivenContracts(
   items: PreparedTradeItem[],
   trade: ParsedTradeForMatching,
@@ -263,13 +290,15 @@ async function matchRivenContracts(
   const rivenItems = items.filter((item) => item.parsed.riven);
   if (rivenItems.length === 0) return none;
 
-  let contracts: Contract[];
-  try {
-    contracts = (await wfmContracts.getMyContracts({ limit: CONTRACT_PAGE_LIMIT })).contracts;
-  } catch (err) {
-    log.warn("[Matcher] Failed to fetch riven auctions:", String(err));
-    return none;
+  const fetched = await fetchMyContracts();
+  if (!fetched) return none;
+  if (!fetched.complete) {
+    // A twin on a page that could not be read would make any pick a guess, and
+    // its price could differ: neither close nor price on a partial view.
+    log.info("[Matcher] Riven auctions only partly read; not matching rivens");
+    return { ...none, unpriced: true };
   }
+  const { contracts } = fetched;
 
   const matches: WfmTradeMatch[] = [];
   const priceOnly: WfmTradeMatch[] = [];

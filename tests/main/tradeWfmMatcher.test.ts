@@ -1618,6 +1618,74 @@ describe("tradeWfmMatcher", () => {
 
         expect((await matchTradeToOrdersWithCoverage(rankedSale(8))).matches).toEqual([]);
       });
+
+      describe("across pages", () => {
+        const other = (id: string) =>
+          contract({ id, weaponUrlName: "rubico", rivenSuffix: "croni-tempis" });
+
+        it("does not close the first-page auction blindly when its twin is on page 2", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockResolvedValueOnce({ ...page([twin("auction-b", 400)], false), page: 2 });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyContracts).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ page: 1 }),
+          );
+          expect(mockGetMyContracts).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ page: 2 }),
+          );
+        });
+
+        it("finds and closes a unique auction that sits on page 2", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([other("auction-other")], true))
+            .mockResolvedValueOnce({ ...page([twin("auction-late", 250)], false), page: 2 });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0]).toMatchObject({ orderId: "auction-late", askPlatinum: 250 });
+          expect(result.complete).toBe(true);
+        });
+
+        it("stops as soon as a page says there is no more", async () => {
+          mockGetMyContracts.mockResolvedValue(page([twin("auction-a", 100)], false));
+
+          await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not close or price when a later page fails", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockRejectedValueOnce(new Error("offline"));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("does not trust a list that never reaches its last page", async () => {
+          let next = 0;
+          mockGetMyContracts.mockImplementation(async () =>
+            page([twin(`auction-${next++}`, 100 + next)], true),
+          );
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(mockGetMyContracts.mock.calls.length).toBeLessThanOrEqual(10);
+        });
+      });
     });
 
     it("keeps the auction's asking price apart from the price traded", async () => {

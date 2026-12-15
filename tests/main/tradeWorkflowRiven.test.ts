@@ -127,4 +127,20 @@ describe("trade workflow with riven auctions", () => {
     // Never "closed": the seller must go and end the listing by hand.
     expect(h.showTradeNotification.mock.calls[0][1]).toBe("no-match");
   });
+
+  it("closes nothing and reports no listing matched when a later page fails", async () => {
+    h.getMyContracts
+      .mockResolvedValueOnce({
+        contracts: [auction("auction-a", 100, 8)],
+        page: 1,
+        totalPages: null,
+        hasMore: true,
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+
+    await runTrade(8);
+
+    expect(h.closeContract).not.toHaveBeenCalled();
+    expect(h.showTradeNotification.mock.calls[0][1]).toBe("no-match");
+  });
 });

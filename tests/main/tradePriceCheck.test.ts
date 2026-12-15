@@ -9,6 +9,8 @@ const hoisted = vi.hoisted(() => ({
   show: vi.fn(),
   orders: [] as unknown[],
   contracts: [] as unknown[],
+  // One entry per page; unset means everything on page one. A function throws that page.
+  pages: null as Array<{ contracts: unknown[]; hasMore: boolean } | Error> | null,
   dbwin: null as ((line: string) => void) | null,
   dbwinActive: false,
 }));
@@ -35,7 +37,11 @@ vi.mock("../../services/wfmOrders", () => ({
   getMyOrders: async () => ({ sell: hoisted.orders, buy: [] }),
 }));
 vi.mock("../../services/wfmContracts", () => ({
-  getMyContracts: async () => ({ contracts: hoisted.contracts }),
+  getMyContracts: async ({ page = 1 }: { page?: number } = {}) => {
+    const entry = hoisted.pages?.[page - 1];
+    if (entry instanceof Error) throw entry;
+    return entry ?? { contracts: hoisted.contracts, hasMore: false };
+  },
 }));
 vi.mock("../../services/wfmCatalog", () => ({
   lookupByName: () => null,
@@ -102,6 +108,7 @@ describe("price warning from the log", () => {
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     hoisted.dbwin = null;
     hoisted.contracts = [];
+    hoisted.pages = null;
     hoisted.orders = [];
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wfhelper-price-"));
     hoisted.logPath = path.join(tmpDir, "EE.log");
@@ -224,6 +231,36 @@ describe("price warning from the log", () => {
   it("stays quiet when the only auction of that roll has another rank", async () => {
     hoisted.contracts = [auction(500, "auction-rank-0", "visio-critatis", 0)];
     rivenDialog("1585.851", 1, 8);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the twin with another price is on the second page", async () => {
+    hoisted.pages = [
+      { contracts: [auction(100, "auction-a")], hasMore: true },
+      { contracts: [auction(400, "auction-b")], hasMore: false },
+    ];
+    rivenDialog("1585.951", 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
+  });
+
+  it("warns for an auction that only the second page holds", async () => {
+    hoisted.pages = [
+      { contracts: [auction(500, "auction-other", "croni-tempis")], hasMore: true },
+      { contracts: [auction(100, "auction-late")], hasMore: false },
+    ];
+    rivenDialog("1586.051", 1);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("stays quiet when a later page cannot be read", async () => {
+    hoisted.pages = [
+      { contracts: [auction(100, "auction-a")], hasMore: true },
+      new Error("offline"),
+    ];
+    rivenDialog("1586.151", 1);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(hoisted.show).not.toHaveBeenCalled();
   });
