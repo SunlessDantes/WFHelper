@@ -5,6 +5,9 @@ import {
   offeringMarketItems,
   offeringValues,
   offeringKey,
+  OFFERING_PRICE_NEEDS,
+  OFFERING_REQUEST_LIMIT,
+  planOfferingRequests,
   platPerThousandStanding,
   sortOfferingsByValue,
   type OfferingValue,
@@ -113,6 +116,55 @@ describe("sortOfferingsByValue", () => {
   });
 });
 
+describe("sortOfferingsByValue ties and the unpriced tail", () => {
+  interface Ranked extends Row {
+    rank: number | null;
+  }
+  const rankOf = (row: Ranked) => row.rank;
+  const list: Ranked[] = [
+    { name: "none-r3", rank: 3 },
+    { name: "tie-r2", rank: 2, value: priced(50, 1000) },
+    { name: "none-r0", rank: 0 },
+    { name: "tie-r1", rank: 1, value: priced(50, 1000) },
+    { name: "dash-r5", rank: 5, value: unpriced },
+    { name: "none-free", rank: null },
+    { name: "top", rank: 4, value: priced(90, 1000) },
+    { name: "loading-r3", rank: 3, value: loading },
+    { name: "none-r3-late", rank: 3 },
+  ];
+
+  it("orders the unpriced tail by required rank, no rank first, then incoming order", () => {
+    expect(names(sortOfferingsByValue(list, "plat", valueOf, rankOf))).toEqual([
+      "top",
+      "tie-r1",
+      "tie-r2",
+      "none-free",
+      "none-r0",
+      "none-r3",
+      "loading-r3",
+      "none-r3-late",
+      "dash-r5",
+    ]);
+  });
+
+  it("orders equal values by required rank before incoming order", () => {
+    expect(
+      names(sortOfferingsByValue(list, "platPerStanding", valueOf, rankOf)).slice(0, 3),
+    ).toEqual(["top", "tie-r1", "tie-r2"]);
+  });
+
+  it("falls back to the incoming order when no rank is given", () => {
+    expect(names(sortOfferingsByValue(list, "plat", valueOf)).slice(3)).toEqual([
+      "none-r3",
+      "none-r0",
+      "dash-r5",
+      "none-free",
+      "loading-r3",
+      "none-r3-late",
+    ]);
+  });
+});
+
 describe("offeringKey", () => {
   it("drops the store wrapper", () => {
     expect(offeringKey({ itemType: "", storeItem: "/Lotus/StoreItems/Types/Thing" })).toBe(
@@ -143,6 +195,62 @@ describe("isOfferingLocked", () => {
     expect(isOfferingLocked(null, true, 2)).toBe(false);
     expect(isOfferingLocked(3, true, null)).toBe(false);
     expect(isOfferingLocked(3, false, 0)).toBe(false);
+  });
+});
+
+describe("planOfferingRequests", () => {
+  const rowsOf = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      name: `Item ${index}`,
+      internalName: `/Lotus/Types/Item${index}`,
+      uniqueName: `/Lotus/Types/Item${index}`,
+      inventoryGroup: "misc",
+      tradable: true,
+    })) as unknown as Parameters<typeof planOfferingRequests>[0];
+  const keysOf = (plan: ReturnType<typeof planOfferingRequests>) =>
+    plan.map((row) => row.uniqueName);
+
+  it("puts the rows the list shows first, in the order it shows them", () => {
+    const rows = rowsOf(6);
+    const shown = ["/Lotus/Types/Item4", "/Lotus/Types/Item1", "/Lotus/Types/Item5"];
+    expect(keysOf(planOfferingRequests(rows, shown))).toEqual(shown);
+  });
+
+  it("leaves out the rows the filters hide", () => {
+    const rows = rowsOf(6);
+    const plan = planOfferingRequests(rows, ["/Lotus/Types/Item2", "/Lotus/Types/Item0"]);
+    expect(keysOf(plan)).toEqual(["/Lotus/Types/Item2", "/Lotus/Types/Item0"]);
+  });
+
+  it("never asks for more than the cap, keeping the first rows", () => {
+    const rows = rowsOf(OFFERING_REQUEST_LIMIT + 40);
+    const shown = rows.map((row) => row.uniqueName as string).reverse();
+    const plan = planOfferingRequests(rows, shown);
+    expect(plan).toHaveLength(OFFERING_REQUEST_LIMIT);
+    expect(keysOf(plan)).toEqual(shown.slice(0, OFFERING_REQUEST_LIMIT));
+    expect(planOfferingRequests(rows, shown, 5)).toHaveLength(5);
+  });
+
+  it("skips rows with no market and lists a repeated key once", () => {
+    const rows = rowsOf(2);
+    (rows[1] as { tradable: boolean }).tradable = false;
+    const plan = planOfferingRequests(rows, [
+      "/Lotus/Types/Item1",
+      "/Lotus/Types/Item0",
+      "/Lotus/Types/Item0",
+      "/Lotus/Types/Unknown",
+    ]);
+    expect(keysOf(plan)).toEqual(["/Lotus/Types/Item0"]);
+  });
+
+  it("asks the queue for the rank-0 price only", () => {
+    expect(OFFERING_PRICE_NEEDS).toMatchObject({
+      price: true,
+      network: true,
+      orders: false,
+      ducats: false,
+      rankZeroOnly: true,
+    });
   });
 });
 
@@ -243,5 +351,66 @@ describe("offering market values", () => {
     // A zero standing cost has no ratio.
     expect(values.get(GALLIUM)).toEqual({ plat: 15, perThousand: null, loading: false });
     expect(values.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: false });
+  });
+  it("trusts the catalog for a weapon-part recipe it lists, as the Inventory does", () => {
+    const AEGIS = "/Lotus/Types/Recipes/Weapons/WeaponParts/ArchSwordShieldAegis";
+    const CRAFTED = "/Lotus/Types/Recipes/Weapons/WeaponParts/CraftedHiltComponent";
+    const recipeDb = {
+      // The item data does not flag the part tradable; warframe.market lists it.
+      [AEGIS]: { name: "Centaur Aegis", category: "Misc" },
+      // The item data says tradable, but the catalog has no such listing.
+      [CRAFTED]: { name: "Crafted Hilt", category: "Misc", tradable: true },
+    };
+    const catalog = {
+      centaur_aegis: {
+        url_name: "centaur_aegis",
+        item_name: "Centaur Aegis",
+        gameRef: AEGIS,
+      },
+      ...wfm,
+    };
+    const recipes = [offering(AEGIS, 5000), offering(CRAFTED, 5000)];
+
+    const rows = offeringMarketItems(recipes, recipeDb, catalog);
+    expect(rows.find((row) => row.uniqueName === AEGIS)?.tradable).toBe(true);
+    // Unlisted, so a crafted component nobody can sell: no market row at all.
+    expect(rows.some((row) => row.uniqueName === CRAFTED)).toBe(false);
+
+    const values = offeringValues(recipes, rows, {});
+    expect(values.get(AEGIS)).toEqual({ plat: null, perThousand: null, loading: true });
+    expect(values.has(CRAFTED)).toBe(false);
+  });
+
+  it("falls back to the item data for a recipe path while the catalog is empty", () => {
+    const AEGIS = "/Lotus/Types/Recipes/Weapons/WeaponParts/ArchSwordShieldAegis";
+    const rows = offeringMarketItems(
+      [offering(AEGIS, 5000)],
+      { [AEGIS]: { name: "Centaur Aegis", category: "Misc", tradable: true } },
+      {},
+    );
+    expect(rows[0]?.tradable).toBe(true);
+  });
+
+  it("shows no value for a row nobody asked for, and a settled dash once it gave up", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const asked = offeringValues(items, rows, {}, { requested: new Set([GALLIUM]) });
+    expect(asked.get(GALLIUM)?.loading).toBe(true);
+    expect(asked.has(SERRATION)).toBe(false);
+
+    const failed = {
+      [GALLIUM]: {
+        platinum: null,
+        ducats: null,
+        slug: "gallium",
+        thumb: null,
+        icon: null,
+        hasPrice: false,
+        hasDucats: true,
+        hasMeta: true,
+      },
+    };
+    expect(offeringValues(items, rows, failed).get(GALLIUM)?.loading).toBe(true);
+    const gaveUp = offeringValues(items, rows, failed, { gaveUp: new Set([GALLIUM]) });
+    expect(gaveUp.get(GALLIUM)).toEqual({ plat: null, perThousand: null, loading: false });
   });
 });

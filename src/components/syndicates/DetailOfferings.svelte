@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type {
     SyndicateOfferingCategory,
     SyndicateWikiEntry,
@@ -22,7 +23,7 @@
   import type { SyndicateCard } from "../../lib/syndicates/overview.js";
   import { startupPriceCacheReady } from "../../lib/startupLoader.js";
   import { itemDb, usableInventory, wfmItems } from "../../stores/data.js";
-  import { offeringMetrics, requestOfferingPrices } from "../../stores/offeringPrices.js";
+  import { createOfferingPrices, offeringMetrics } from "../../stores/offeringPrices.js";
   import { syndicateOfferingSort } from "../../stores/syndicateOfferingSort.js";
   import SearchBox from "../SearchBox.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
@@ -60,13 +61,27 @@
   const groups = $derived(groupOfferingsByRank(filtered, entry.ranks, playerRank, $locale));
 
   // Prices come from the Inventory's market pipeline, requested once the catalog is in.
+  const prices = createOfferingPrices();
+  const { requested, gaveUp } = prices;
+  onDestroy(prices.dispose);
   const marketRows = $derived(offeringMarketItems(entry.offerings, $itemDb, $wfmItems));
+  // What the list shows, in the order it shows it, so those rows are priced first.
+  const shownKeys = $derived(
+    ($syndicateOfferingSort === "rank" ? groups.flatMap((group) => group.items) : filtered).map(
+      offeringKey,
+    ),
+  );
   $effect(() => {
     if ($startupPriceCacheReady && Object.keys($wfmItems).length > 0) {
-      requestOfferingPrices(marketRows, $wfmItems);
+      prices.request(marketRows, shownKeys, $wfmItems);
     }
   });
-  const values = $derived(offeringValues(entry.offerings, marketRows, $offeringMetrics));
+  const values = $derived(
+    offeringValues(entry.offerings, marketRows, $offeringMetrics, {
+      requested: $requested,
+      gaveUp: $gaveUp,
+    }),
+  );
   const sortOptions = $derived([
     { value: "rank" as const, label: $tr("common.rank") },
     { value: "plat" as const, label: $tr("common.platinum") },
@@ -75,8 +90,11 @@
   const byValue = $derived(
     $syndicateOfferingSort === "rank"
       ? []
-      : sortOfferingsByValue(filtered, $syndicateOfferingSort, (item) =>
-          values.get(offeringKey(item)),
+      : sortOfferingsByValue(
+          filtered,
+          $syndicateOfferingSort,
+          (item) => values.get(offeringKey(item)),
+          (item) => item.requiredRank,
         ),
   );
   const hasLadder = $derived(entry.ranks.length > 0);

@@ -9,17 +9,13 @@ import type { WfmItemsLookup } from "../../types/ipc.js";
 import {
   buildBaseInventoryItems,
   buildInventoryViewItems,
-  getLookupByGameRef,
   shouldHydrateMetrics,
   type InventoryBaseItem,
   type ItemMetrics,
 } from "../inventoryMarket.js";
-import {
-  deriveGroup,
-  isCatalogListedRankedItem,
-  resolveItem,
-} from "../inventory/itemClassification.js";
+import { deriveGroup, isCatalogTradable, resolveItem } from "../inventory/itemClassification.js";
 import { normalizeRank } from "../inventory/rankExtraction.js";
+import { gameRefKey, marketGameRefSet } from "../marketNaming.js";
 import { buildParsedItemFromDb } from "../parsedItemFromDb.js";
 
 export type OfferingSort = "rank" | "plat" | "platPerStanding";
@@ -60,26 +56,31 @@ function sortKey(value: OfferingValue | undefined, sort: OfferingSort): number |
 }
 
 /**
- * Highest value first. Items without a value keep their incoming order after the
- * priced ones, and equal values keep theirs too. "rank" returns the order untouched.
+ * Highest value first, after the priced ones come the items without a value.
+ * Unpriced items and equal values are ordered by required rank, lowest first
+ * and "no rank" before rank 0, then by their incoming (export) order.
+ * "rank" returns the order untouched.
  */
 export function sortOfferingsByValue<T>(
   items: readonly T[],
   sort: OfferingSort,
   valueOf: (item: T) => OfferingValue | undefined,
+  rankOf: (item: T) => number | null | undefined = () => null,
 ): T[] {
   if (sort === "rank") return [...items];
   const decorated = items.map((item, index) => ({
     item,
     index,
     key: sortKey(valueOf(item), sort),
+    rank: rankOf(item) ?? -1,
   }));
   decorated.sort((a, b) => {
     if (a.key === null || b.key === null) {
-      if (a.key === b.key) return a.index - b.index;
-      return a.key === null ? 1 : -1;
+      if (a.key !== b.key) return a.key === null ? 1 : -1;
+    } else if (a.key !== b.key) {
+      return b.key - a.key;
     }
-    return b.key - a.key || a.index - b.index;
+    return a.rank - b.rank || a.index - b.index;
   });
   return decorated.map(({ item }) => item);
 }
@@ -100,6 +101,8 @@ export function offeringMarketItems(
   wfmLookup: WfmItemsLookup,
 ): InventoryBaseItem[] {
   const noOwnership = new Map<string, number>();
+  // The catalog's own game references, as the Inventory reads them.
+  const marketGameRefs = marketGameRefSet(wfmLookup);
   const parsed = [];
   const seen = new Set<string>();
   for (const item of items) {
@@ -108,26 +111,78 @@ export function offeringMarketItems(
     if (!entry?.name || seen.has(path)) continue;
     seen.add(path);
 
-    let group = deriveGroup("", path, entry, resolveItem(path, db));
+    const resolved = resolveItem(path, db);
+    let group = deriveGroup("", path, entry, resolved);
     if (group === "misc" && "category" in item && isRankedGroup(item.category))
       group = item.category as "mods" | "arcanes";
     const { maxRank } = normalizeRank({}, group, entry);
-    const marketListed = getLookupByGameRef(path, wfmLookup) !== null;
+    const marketListed = marketGameRefs.has(gameRefKey(path));
     parsed.push({
       ...buildParsedItemFromDb(path, entry, noOwnership),
       inventoryGroup: group,
       maxRank,
       amount: 0,
       inventoryKey: metricKey(path, group, maxRank),
-      tradable: entry.tradable === true || isCatalogListedRankedItem(group, marketListed),
+      // The same rule as the Inventory: the catalog decides for recipe paths.
+      tradable: isCatalogTradable({
+        internalName: path,
+        group,
+        marketListed,
+        catalogLoaded: marketGameRefs.size > 0,
+        fallback: entry.tradable ?? resolved.isPrime ?? false,
+      }),
     });
   }
   return buildBaseInventoryItems(parsed, "everything", wfmLookup, {}, {});
 }
 
 /** The rows whose price the controller should fetch. */
-export function hydratableOfferings(rows: readonly InventoryBaseItem[]): InventoryBaseItem[] {
+function hydratableOfferings(rows: readonly InventoryBaseItem[]): InventoryBaseItem[] {
   return rows.filter((row) => shouldHydrateMetrics(row));
+}
+
+/** Rows asked for at once; the Inventory prefetches this many visible cards. */
+export const OFFERING_BATCH_SIZE = 42;
+/** Most rows one list asks the market for: the Inventory's visible and background prefetch. */
+export const OFFERING_REQUEST_LIMIT = OFFERING_BATCH_SIZE + 210;
+
+/** What the price queue is asked for: the rank-0 price only, the one a row shows. */
+export const OFFERING_PRICE_NEEDS = {
+  price: true,
+  ducats: false,
+  orders: false,
+  network: true,
+  rankZeroOnly: true,
+} as const;
+
+/**
+ * The rows to price, in the order the list shows them, so what the player sees is
+ * priced first. Only rows on the list are asked for, never more than the limit.
+ */
+export function planOfferingRequests(
+  rows: readonly InventoryBaseItem[],
+  shownKeys: readonly string[],
+  limit = OFFERING_REQUEST_LIMIT,
+): InventoryBaseItem[] {
+  const byKey = new Map<string, InventoryBaseItem>();
+  for (const row of hydratableOfferings(rows)) byKey.set(row.uniqueName ?? row.internalName, row);
+  const plan: InventoryBaseItem[] = [];
+  for (const key of shownKeys) {
+    const row = byKey.get(key);
+    if (!row) continue;
+    byKey.delete(key);
+    plan.push(row);
+    if (plan.length >= limit) break;
+  }
+  return plan;
+}
+
+/** How far a request has got, per offering key. */
+interface OfferingPriceStatus {
+  /** Keys that are queued or done; a key outside the set has not been asked for. */
+  requested?: ReadonlySet<string>;
+  /** Keys whose price kept failing; they show the settled "no value" dash. */
+  gaveUp?: ReadonlySet<string>;
 }
 
 /** Value of every priced item by offering key; an item absent from the map has no market. */
@@ -135,6 +190,7 @@ export function offeringValues(
   items: readonly PricedItem[],
   rows: readonly InventoryBaseItem[],
   metrics: Record<string, ItemMetrics>,
+  status: OfferingPriceStatus = {},
 ): Map<string, OfferingValue> {
   const priced = new Map<string, InventoryBaseItem & { platinum: number | null }>();
   const views = buildInventoryViewItems([...rows], metrics);
@@ -152,11 +208,13 @@ export function offeringValues(
     const metric = metrics[view?.internalName ?? ""];
     const quantity = "quantity" in item && item.quantity > 0 ? item.quantity : 1;
     const plat = unit === null ? null : unit * quantity;
+    // Nobody has asked for this one's price (it is off the list or past the cap).
+    if (plat === null && status.requested && !status.requested.has(key)) continue;
     values.set(key, {
       plat,
       perThousand: platPerThousandStanding(plat, item.standingCost) ?? null,
       // hasPrice flips once the fetch settles, with or without a number.
-      loading: plat === null && metric?.hasPrice !== true,
+      loading: plat === null && metric?.hasPrice !== true && !status.gaveUp?.has(key),
     });
   }
   return values;
