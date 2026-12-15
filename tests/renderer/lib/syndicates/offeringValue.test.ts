@@ -262,6 +262,27 @@ describe("offering market values", () => {
     expect(maxOnly.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: false });
   });
 
+  it("reads a ranked row's rank-0 price from the bare slug the snapshot stores it under", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const bareOnly = offeringValues(items, rows, {
+      loaded: true,
+      priceOf: priceOf({ serration: 40 }),
+    });
+    expect(bareOnly.get(SERRATION)).toEqual({ plat: 40, perThousand: 1.6, loading: false });
+
+    // The rank-0 key still wins, and a max-rank entry never stands in for either.
+    const both = offeringValues(items, rows, {
+      loaded: true,
+      priceOf: priceOf({ serration: 40, [SERRATION_KEY]: 35, [SERRATION_MAX_KEY]: 90 }),
+    });
+    expect(both.get(SERRATION)?.plat).toBe(35);
+    const maxOnly = offeringValues(items, rows, {
+      loaded: true,
+      priceOf: priceOf({ [SERRATION_MAX_KEY]: 90 }),
+    });
+    expect(maxOnly.get(SERRATION)?.plat).toBeNull();
+  });
+
   it("prices an unranked item under its bare slug and values a stack by its quantity", () => {
     const rows = offeringMarketItems(items, db, wfm);
     const values = offeringValues(items, rows, { loaded: true, priceOf: priceOf({ gallium: 5 }) });
@@ -307,6 +328,11 @@ describe("offering market values", () => {
     expect(cachedRankZeroPrice({ marketSlug: "mod", inventoryGroup: "mods" }, cache)).toBe(7);
     expect(cachedRankZeroPrice({ marketSlug: "thing", inventoryGroup: "misc" }, cache)).toBe(3);
     expect(cachedRankZeroPrice({ marketSlug: null, inventoryGroup: "mods" }, cache)).toBeNull();
+    // A ranked row with no rank-0 key takes the bare slug, never another rank.
+    const bare = priceOf({ mod: 6, "mod:rank-v3:r5": 70 });
+    expect(cachedRankZeroPrice({ marketSlug: "mod", inventoryGroup: "arcanes" }, bare)).toBe(6);
+    const maxOnly = priceOf({ "mod:rank-v3:r5": 70 });
+    expect(cachedRankZeroPrice({ marketSlug: "mod", inventoryGroup: "mods" }, maxOnly)).toBeNull();
   });
 
   it("trusts the catalog for a weapon-part recipe it lists, as the Inventory does", () => {

@@ -1,6 +1,6 @@
 import { storeItemPath } from "../../../config/shared/itemPath.js";
 import { isRankedGroup } from "../../../config/shared/numeric.js";
-import { rendererPriceCacheKey } from "../../../config/shared/wfmCacheKeys.js";
+import { rankZeroOrBarePrice, rendererPriceCacheKey } from "../../../config/shared/wfmCacheKeys.js";
 import type {
   SyndicateOffering,
   SyndicateVendorItem,
@@ -133,16 +133,20 @@ export function offeringMarketItems(
 /**
  * The cached median for a market row, from the renderer's price cache: the rank-0
  * listing is what a purchase delivers, so a mod or arcane never falls back to its
- * max-rank price. Unranked items are priced under their bare slug.
+ * max-rank price; the snapshot's bare slug stands in for a missing rank-0 key, as
+ * it holds the rank-0 price for a ranked slug. Unranked items are priced under
+ * their bare slug.
  */
 export function cachedRankZeroPrice(
   row: Pick<InventoryBaseItem, "marketSlug" | "inventoryGroup">,
   priceOf: (cacheKey: string) => number | null,
 ): number | null {
   if (!row.marketSlug) return null;
-  const rankZero = priceOf(rendererPriceCacheKey(row.marketSlug, 0));
-  if (isRankedGroup(row.inventoryGroup)) return rankZero;
-  return priceOf(rendererPriceCacheKey(row.marketSlug, null)) ?? rankZero;
+  if (isRankedGroup(row.inventoryGroup)) return rankZeroOrBarePrice(row.marketSlug, priceOf);
+  return (
+    priceOf(rendererPriceCacheKey(row.marketSlug, null)) ??
+    priceOf(rendererPriceCacheKey(row.marketSlug, 0))
+  );
 }
 
 /** What the price cache offers the value mapping. */
