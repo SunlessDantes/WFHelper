@@ -836,6 +836,7 @@ void app.whenReady().then(async () => {
   profileStage("wfm-session:restore-dispatch", sessionRestoreStart);
 
   const updaterStart = Date.now();
+  autoUpdater.setBetaUpdatesEnabled(ctx.overlaySettings.betaUpdatesEnabled === true);
   autoUpdater.initialize(ctx.mainWindow!);
   profileStage("auto-updater:init", updaterStart);
 

@@ -1519,6 +1519,8 @@
   "settings.hideFounderItems": "Hide Founder items",
   "settings.hideFoundryPending": "Hide blueprints waiting in the foundry",
   "settings.autoFocusSearch": "Focus the search field when a tab opens",
+  "settings.betaUpdates": "Beta updates",
+  "settings.betaUpdatesHint": "Also offer beta releases. Betas get new features first but may have bugs.",
   "settings.inGameMessageNotifications": "In-game message notifications",
   "settings.inventoryDesc": "Where WFHelper reads your inventory from.",
   "settings.inventorySourceChangeFailed": "Could not change the inventory source.",

@@ -318,6 +318,7 @@
     "ocrDebugImagesEnabled",
     "blockThirdPartyInjection",
     "keepRunningOnClose",
+    "betaUpdatesEnabled",
     "warframeLifecycleEnabled",
     "warframeUiScale",
     "warframeUiScaleAuto",
@@ -776,6 +777,17 @@
                   type="checkbox"
                   bind:checked={$autoFocusSearch}
                   data-setting-auto-focus-search
+                />
+              </SettingsRow>
+              <SettingsRow
+                label={$tr("settings.betaUpdates")}
+                hint={$tr("settings.betaUpdatesHint")}
+                dataSetting="beta-updates"
+              >
+                <input
+                  type="checkbox"
+                  bind:checked={form.betaUpdatesEnabled}
+                  on:change={autoSave}
                 />
               </SettingsRow>
             </div>

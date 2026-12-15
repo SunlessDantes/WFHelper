@@ -1397,6 +1397,8 @@
   "settings.hideFounderItems": "Ocultar objetos de Fundador",
   "settings.hideFoundryPending": "Ocultar planos pendientes en la Fundición",
   "settings.autoFocusSearch": "Enfocar el campo de búsqueda al abrir una pestaña",
+  "settings.betaUpdates": "Actualizaciones beta",
+  "settings.betaUpdatesHint": "Ofrecer también versiones beta. Las betas traen novedades antes, pero pueden tener errores.",
   "settings.inGameMessageNotifications": "Notificaciones de mensajes del juego",
   "settings.inventoryDesc": "De dónde lee WFHelper tu inventario.",
   "settings.inventorySourceChangeFailed": "No se pudo cambiar la fuente del inventario.",

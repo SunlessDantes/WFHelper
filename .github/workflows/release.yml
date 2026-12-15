@@ -77,11 +77,15 @@ jobs:
             Write-Host "Release $env:GITHUB_REF_NAME already exists"
           } else {
             # Draft: paste the changelog, then Publish (which fires announce-release.yml).
+            # A tag with a prerelease part (v2.3.0-beta.1) becomes a GitHub
+            # prerelease: only installs with "Beta updates" on are offered it,
+            # and it never becomes the repo's "latest" release.
+            $flags = @("--draft", "--generate-notes")
+            if ($env:GITHUB_REF_NAME -match '-') { $flags += "--prerelease" }
             gh release create "$env:GITHUB_REF_NAME" `
               --repo "$env:GITHUB_REPOSITORY" `
               --title "$env:GITHUB_REF_NAME" `
-              --draft `
-              --generate-notes
+              @flags
             if ($LASTEXITCODE -ne 0) { throw "Failed to create release $env:GITHUB_REF_NAME" }
             Write-Host "Created draft release $env:GITHUB_REF_NAME"
           }

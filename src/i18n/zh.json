@@ -1507,6 +1507,8 @@
   "settings.hideFounderItems": "隐藏创始者物品",
   "settings.hideFoundryPending": "隐藏锻造中待领取的蓝图",
   "settings.autoFocusSearch": "打开标签页时自动聚焦搜索框",
+  "settings.betaUpdates": "测试版更新",
+  "settings.betaUpdatesHint": "同时提供测试版。测试版会更早获得新功能，但可能存在问题。",
   "settings.inGameMessageNotifications": "游戏内消息通知",
   "settings.inventoryDesc": "WFHelper 从哪里读取你的库存。",
   "settings.inventorySourceChangeFailed": "无法更改库存来源。",

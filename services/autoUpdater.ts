@@ -26,6 +26,8 @@ let checkPromise: Promise<{ ok: boolean; source: string; state: UpdateState }> |
 let disabledReason: string | null = null;
 let startupCheckTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicCheckTimer: ReturnType<typeof setInterval> | null = null;
+// Opt-in: offer GitHub prereleases (beta builds) as well as stable releases.
+let betaUpdatesEnabled = false;
 
 interface UpdateState {
   status: string;
@@ -233,7 +235,9 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.allowPrerelease = false;
+  // The setting decides, even on a beta build (electron-updater would
+  // otherwise turn prereleases on by itself for a beta version).
+  autoUpdater.allowPrerelease = betaUpdatesEnabled;
   autoUpdater.logger = require("electron-log/main");
 
   autoUpdater.on("checking-for-update", () => {
@@ -282,6 +286,21 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
   });
 
   scheduleAutoChecks();
+}
+
+// Follows the "Beta updates" setting; safe before initialize(). A change re-checks
+// the feed so the status bar shows or drops a beta at once. Turning it off never
+// downgrades an installed beta: it stays until a newer stable release ships.
+export function setBetaUpdatesEnabled(enabled: boolean): void {
+  const changed = enabled !== betaUpdatesEnabled;
+  betaUpdatesEnabled = enabled;
+  if (!changed || !initialized || !shouldEnableAutoUpdater()) return;
+
+  autoUpdater.allowPrerelease = enabled;
+  log.info(`Beta updates ${enabled ? "enabled" : "disabled"}`);
+  // Don't interrupt an in-flight download or a ready-to-install update.
+  if (updateState.status === "downloading" || updateState.status === "downloaded") return;
+  void checkForUpdates("settings");
 }
 
 // Read-only auto-checks so the UI can surface updates without a manual click.

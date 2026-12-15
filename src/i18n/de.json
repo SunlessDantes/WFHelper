@@ -560,6 +560,8 @@
   "settings.hideFounderItems": "Founder-Items ausblenden",
   "settings.hideFoundryPending": "Blaupausen ausblenden, die in der Schmiede warten",
   "settings.autoFocusSearch": "Suchfeld beim Öffnen eines Tabs fokussieren",
+  "settings.betaUpdates": "Beta-Updates",
+  "settings.betaUpdatesHint": "Auch Beta-Versionen anbieten. Betas bringen neue Funktionen zuerst, können aber Fehler enthalten.",
   "settings.inGameMessageNotifications": "Benachrichtigungen für Ingame-Nachrichten",
   "settings.inventoryDesc": "Woher WFHelper dein Inventar liest.",
   "settings.inventorySourceChangeFailed": "Inventar-Quelle konnte nicht geändert werden.",
