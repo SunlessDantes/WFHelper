@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import type {
     SyndicateOfferingCategory,
     SyndicateWikiEntry,
@@ -21,9 +20,8 @@
     type OfferingSort,
   } from "../../lib/syndicates/offeringValue.js";
   import type { SyndicateCard } from "../../lib/syndicates/overview.js";
-  import { startupPriceCacheReady } from "../../lib/startupLoader.js";
   import { itemDb, usableInventory, wfmItems } from "../../stores/data.js";
-  import { createOfferingPrices, offeringMetrics } from "../../stores/offeringPrices.js";
+  import { offeringPriceSource } from "../../stores/offeringPrices.js";
   import { syndicateOfferingSort } from "../../stores/syndicateOfferingSort.js";
   import SearchBox from "../SearchBox.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
@@ -60,28 +58,9 @@
   );
   const groups = $derived(groupOfferingsByRank(filtered, entry.ranks, playerRank, $locale));
 
-  // Prices come from the Inventory's market pipeline, requested once the catalog is in.
-  const prices = createOfferingPrices();
-  const { requested, gaveUp } = prices;
-  onDestroy(prices.dispose);
+  // Values come from the renderer's price cache only: nothing here asks the market.
   const marketRows = $derived(offeringMarketItems(entry.offerings, $itemDb, $wfmItems));
-  // What the list shows, in the order it shows it, so those rows are priced first.
-  const shownKeys = $derived(
-    ($syndicateOfferingSort === "rank" ? groups.flatMap((group) => group.items) : filtered).map(
-      offeringKey,
-    ),
-  );
-  $effect(() => {
-    if ($startupPriceCacheReady && Object.keys($wfmItems).length > 0) {
-      prices.request(marketRows, shownKeys, $wfmItems);
-    }
-  });
-  const values = $derived(
-    offeringValues(entry.offerings, marketRows, $offeringMetrics, {
-      requested: $requested,
-      gaveUp: $gaveUp,
-    }),
-  );
+  const values = $derived(offeringValues(entry.offerings, marketRows, $offeringPriceSource));
   const sortOptions = $derived([
     { value: "rank" as const, label: $tr("common.rank") },
     { value: "plat" as const, label: $tr("common.platinum") },

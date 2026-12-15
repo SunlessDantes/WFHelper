@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import type { SyndicateWikiData } from "../../../config/shared/syndicateWikiTypes.js";
   import { locale, tr } from "../../lib/i18n.js";
   import { clockStore } from "../../lib/timers.js";
@@ -17,9 +16,8 @@
     offeringMarketItems,
     offeringValues,
   } from "../../lib/syndicates/offeringValue.js";
-  import { startupPriceCacheReady } from "../../lib/startupLoader.js";
   import { inventoryData, itemDb, wfmItems } from "../../stores/data.js";
-  import { createOfferingPrices, offeringMetrics } from "../../stores/offeringPrices.js";
+  import { offeringPriceSource } from "../../stores/offeringPrices.js";
   import ItemImage from "../ItemImage.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import OfferingRow from "./OfferingRow.svelte";
@@ -30,18 +28,9 @@
   const stock = $derived(
     vendors.flatMap((vendor) => vendor.groups.flatMap((group) => group.items)),
   );
-  const prices = createOfferingPrices();
-  const { requested, gaveUp } = prices;
-  onDestroy(prices.dispose);
+  // Values come from the renderer's price cache only: nothing here asks the market.
   const marketRows = $derived(offeringMarketItems(stock, $itemDb, $wfmItems));
-  $effect(() => {
-    if ($startupPriceCacheReady && Object.keys($wfmItems).length > 0) {
-      prices.request(marketRows, stock.map(offeringKey), $wfmItems);
-    }
-  });
-  const values = $derived(
-    offeringValues(stock, marketRows, $offeringMetrics, { requested: $requested, gaveUp: $gaveUp }),
-  );
+  const values = $derived(offeringValues(stock, marketRows, $offeringPriceSource));
 </script>
 
 <div class="grid gap-4">

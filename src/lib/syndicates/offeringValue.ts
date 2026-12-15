@@ -1,5 +1,6 @@
 import { storeItemPath } from "../../../config/shared/itemPath.js";
 import { isRankedGroup } from "../../../config/shared/numeric.js";
+import { rendererPriceCacheKey } from "../../../config/shared/wfmCacheKeys.js";
 import type {
   SyndicateOffering,
   SyndicateVendorItem,
@@ -8,10 +9,8 @@ import type { ItemDbEntry } from "../../types/inventory.js";
 import type { WfmItemsLookup } from "../../types/ipc.js";
 import {
   buildBaseInventoryItems,
-  buildInventoryViewItems,
   shouldHydrateMetrics,
   type InventoryBaseItem,
-  type ItemMetrics,
 } from "../inventoryMarket.js";
 import { deriveGroup, isCatalogTradable, resolveItem } from "../inventory/itemClassification.js";
 import { normalizeRank } from "../inventory/rankExtraction.js";
@@ -31,7 +30,7 @@ export interface OfferingValue {
   plat: number | null;
   /** Platinum per thousand standing spent, null without a price or a standing cost. */
   perThousand: number | null;
-  /** The price is still on its way, so the row shows a placeholder rather than a dash. */
+  /** The price cache has not loaded yet, so the row shows a placeholder rather than a dash. */
   loading: boolean;
 }
 
@@ -85,14 +84,9 @@ export function sortOfferingsByValue<T>(
   return decorated.map(({ item }) => item);
 }
 
-/** Mods and arcanes are keyed per rank in the inventory; share that key to share its prices. */
-function metricKey(path: string, group: string, maxRank: number): string {
-  return isRankedGroup(group) ? `${path}#r0m${maxRank}` : path;
-}
-
 /**
  * The inventory's own market rows for what the syndicate sells, so the Inventory's
- * price pipeline resolves their slug, rank and tradability. Items the item database
+ * resolution gives their slug, group and tradability. Items the item database
  * does not know have no way to be priced and are left out.
  */
 export function offeringMarketItems(
@@ -122,7 +116,7 @@ export function offeringMarketItems(
       inventoryGroup: group,
       maxRank,
       amount: 0,
-      inventoryKey: metricKey(path, group, maxRank),
+      inventoryKey: path,
       // The same rule as the Inventory: the catalog decides for recipe paths.
       tradable: isCatalogTradable({
         internalName: path,
@@ -136,85 +130,52 @@ export function offeringMarketItems(
   return buildBaseInventoryItems(parsed, "everything", wfmLookup, {}, {});
 }
 
-/** The rows whose price the controller should fetch. */
-function hydratableOfferings(rows: readonly InventoryBaseItem[]): InventoryBaseItem[] {
-  return rows.filter((row) => shouldHydrateMetrics(row));
-}
-
-/** Rows asked for at once; the Inventory prefetches this many visible cards. */
-export const OFFERING_BATCH_SIZE = 42;
-/** Most rows one list asks the market for: the Inventory's visible and background prefetch. */
-export const OFFERING_REQUEST_LIMIT = OFFERING_BATCH_SIZE + 210;
-
-/** What the price queue is asked for: the rank-0 price only, the one a row shows. */
-export const OFFERING_PRICE_NEEDS = {
-  price: true,
-  ducats: false,
-  orders: false,
-  network: true,
-  rankZeroOnly: true,
-} as const;
-
 /**
- * The rows to price, in the order the list shows them, so what the player sees is
- * priced first. Only rows on the list are asked for, never more than the limit.
+ * The cached median for a market row, from the renderer's price cache: the rank-0
+ * listing is what a purchase delivers, so a mod or arcane never falls back to its
+ * max-rank price. Unranked items are priced under their bare slug.
  */
-export function planOfferingRequests(
-  rows: readonly InventoryBaseItem[],
-  shownKeys: readonly string[],
-  limit = OFFERING_REQUEST_LIMIT,
-): InventoryBaseItem[] {
-  const byKey = new Map<string, InventoryBaseItem>();
-  for (const row of hydratableOfferings(rows)) byKey.set(row.uniqueName ?? row.internalName, row);
-  const plan: InventoryBaseItem[] = [];
-  for (const key of shownKeys) {
-    const row = byKey.get(key);
-    if (!row) continue;
-    byKey.delete(key);
-    plan.push(row);
-    if (plan.length >= limit) break;
-  }
-  return plan;
+export function cachedRankZeroPrice(
+  row: Pick<InventoryBaseItem, "marketSlug" | "inventoryGroup">,
+  priceOf: (cacheKey: string) => number | null,
+): number | null {
+  if (!row.marketSlug) return null;
+  const rankZero = priceOf(rendererPriceCacheKey(row.marketSlug, 0));
+  if (isRankedGroup(row.inventoryGroup)) return rankZero;
+  return priceOf(rendererPriceCacheKey(row.marketSlug, null)) ?? rankZero;
 }
 
-/** How far a request has got, per offering key. */
-interface OfferingPriceStatus {
-  /** Keys that are queued or done; a key outside the set has not been asked for. */
-  requested?: ReadonlySet<string>;
-  /** Keys whose price kept failing; they show the settled "no value" dash. */
-  gaveUp?: ReadonlySet<string>;
+/** What the price cache offers the value mapping. */
+export interface OfferingPriceSource {
+  /** The startup price cache has finished loading; until then a row is a placeholder. */
+  loaded: boolean;
+  /** Median for a renderer price cache key; null when nothing usable is cached. */
+  priceOf: (cacheKey: string) => number | null;
 }
 
 /** Value of every priced item by offering key; an item absent from the map has no market. */
 export function offeringValues(
   items: readonly PricedItem[],
   rows: readonly InventoryBaseItem[],
-  metrics: Record<string, ItemMetrics>,
-  status: OfferingPriceStatus = {},
+  source: OfferingPriceSource,
 ): Map<string, OfferingValue> {
-  const priced = new Map<string, InventoryBaseItem & { platinum: number | null }>();
-  const views = buildInventoryViewItems([...rows], metrics);
-  for (const view of views) priced.set(view.uniqueName ?? view.internalName, view);
-  const hydratable = new Set(
-    hydratableOfferings(rows).map((row) => row.uniqueName ?? row.internalName),
-  );
+  const priced = new Map<string, InventoryBaseItem>();
+  for (const row of rows) {
+    if (shouldHydrateMetrics(row)) priced.set(row.uniqueName ?? row.internalName, row);
+  }
 
   const values = new Map<string, OfferingValue>();
   for (const item of items) {
     const key = offeringKey(item);
-    if (values.has(key) || !hydratable.has(key)) continue;
-    const view = priced.get(key);
-    const unit = view?.platinum ?? null;
-    const metric = metrics[view?.internalName ?? ""];
+    const row = priced.get(key);
+    if (values.has(key) || !row) continue;
+    const unit = cachedRankZeroPrice(row, source.priceOf);
     const quantity = "quantity" in item && item.quantity > 0 ? item.quantity : 1;
     const plat = unit === null ? null : unit * quantity;
-    // Nobody has asked for this one's price (it is off the list or past the cap).
-    if (plat === null && status.requested && !status.requested.has(key)) continue;
     values.set(key, {
       plat,
       perThousand: platPerThousandStanding(plat, item.standingCost) ?? null,
-      // hasPrice flips once the fetch settles, with or without a number.
-      loading: plat === null && metric?.hasPrice !== true && !status.gaveUp?.has(key),
+      loading: plat === null && !source.loaded,
     });
   }
   return values;

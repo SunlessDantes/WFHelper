@@ -8,6 +8,7 @@ import {
   type ElectronTestHarness,
 } from "./electronTestHarness";
 import { createOfflineScenario } from "./offlineScenario";
+import { rendererPriceCacheKey } from "../config/shared/wfmCacheKeys";
 import { WFM_PRICE_BASIS } from "../config/shared/wfmStats";
 
 const GALLIUM = "/Lotus/Types/Items/MiscItems/Gallium";
@@ -35,8 +36,11 @@ const MARKET = [
 ];
 const [BRAVE, MIGHT, VALOR, BOND] = MARKET.map((item) => item.path);
 const BACKEND = "^https://api\\.wfhelper\\.com/v1";
+const MAX_RANK: Record<string, number> = Object.fromEntries(
+  MARKET.map(({ path }) => [path, path === BOND ? 3 : 5]),
+);
 
-/** The backend routes the renderer prices Ostron's tradable offerings through. */
+/** The catalog the renderer resolves Ostron's tradable offerings through. */
 const marketResponses = [
   {
     pattern: `${BACKEND}/wfm-items(?:\\?|$)`,
@@ -47,22 +51,38 @@ const marketResponses = [
         slug,
         item_name: name,
         gameRef: path,
-        maxRank: path === BOND ? 3 : 5,
+        maxRank: MAX_RANK[path],
         thumb: `items/images/en/thumbs/${slug}.0.128x128.png`,
       })),
     },
   },
-  ...MARKET.map(({ slug, plat }) => ({
-    pattern: `${BACKEND}/prices/${slug}(?:\\?|$)`,
-    status: 200,
-    body: {
-      ok: true,
-      data: { slug, median: plat, rank: null, priceBasis: WFM_PRICE_BASIS, timestamp: 1 },
-    },
-  })),
-  // Every other tradable item has no recent sales.
-  { pattern: `${BACKEND}/(?:prices|meta)/`, status: 404, body: { ok: false } },
 ];
+
+/**
+ * The startup price snapshot, which is the only price source the Offerings read.
+ * Every item has a rank-0 price and a dearer max-rank one, so a value that shows
+ * the max-rank price fails the assertions.
+ */
+function priceSnapshot(generatedAt: number) {
+  const entry = (median: number) => ({
+    status: "ok",
+    median,
+    timestamp: generatedAt,
+    priceBasis: WFM_PRICE_BASIS,
+  });
+  return {
+    version: 1,
+    generatedAt,
+    prices: Object.fromEntries(
+      MARKET.flatMap(({ path, slug, plat }) => [
+        [rendererPriceCacheKey(slug, 0), entry(plat)],
+        [rendererPriceCacheKey(slug, MAX_RANK[path]), entry(plat * 10)],
+      ]),
+    ),
+    meta: {},
+    orderSummaries: {},
+  };
+}
 
 async function selectSection(detail: Locator, key: "ranks" | "offerings" | "vendor") {
   await detail.locator(`[data-syndicate-section-tab="${key}"]`).click();
@@ -84,6 +104,8 @@ test.describe("Syndicates", () => {
     scenario = createOfflineScenario("world-darvo", marketResponses);
     harness = await launchElectronTestHarness("wfh-syndicates-e2e-", {
       ...scenario,
+      // The app runs on the scenario clock, so the snapshot is minutes old by that clock.
+      userDataFiles: { "snapshot-cache.json": priceSnapshot(scenario.now - 60_000) },
       inventory: {
         PlayerLevel: 20,
         DailyAffiliationLibrary: 6000,
@@ -215,7 +237,7 @@ test.describe("Syndicates", () => {
     const sort = (key: "rank" | "plat" | "platPerStanding") =>
       panel.locator(`[data-offerings-sort] [data-segment-value="${key}"]`);
 
-    // Prices arrive through the Inventory's hydration queue after the section opens.
+    // The values come from the cached price snapshot, with no request for any price.
     await expect(row(BRAVE).locator("[data-offering-value]")).toContainText("120");
     await expect(row(BRAVE).locator("[data-offering-per-standing]")).toHaveText(
       "12.0p / 1k standing",

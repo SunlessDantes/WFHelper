@@ -100,8 +100,6 @@ export interface MetricNeeds {
   ducats: boolean;
   orders: boolean;
   network?: boolean;
-  /** Price only the unranked (rank 0) listing; the max-rank price is never fetched. */
-  rankZeroOnly?: boolean;
 }
 
 export const INVENTORY_FILTERS: Array<{ key: InventoryFilterTab; labelKey: MessageKey }> = [

@@ -1,25 +1,21 @@
-import {
-  createOfferingPriceSession,
-  type OfferingPriceSession,
-} from "../lib/syndicates/offeringPriceSession.js";
-import { getInventoryHydrationController } from "./inventoryHydration.js";
-import { PRICE_TRANSIENT_RETRY_MS } from "./hydration/hydrationTypes.js";
+import { derived, type Readable } from "svelte/store";
 
-// The Inventory's price pipeline: one queue, one metrics store, shared across views.
-const hydration = getInventoryHydrationController();
+import { startupPriceCacheReady } from "../lib/startupLoader.js";
+import type { OfferingPriceSource } from "../lib/syndicates/offeringValue.js";
+import { wfmItems } from "./data.js";
+import { getCachedMedian } from "./hydration/hydrationCacheHelpers.js";
+import { priceCacheRevision } from "./pricing.js";
 
-export const offeringMetrics = hydration.metricsByKey;
-
-/** A price session on the Inventory's queue; a view makes one on mount and disposes it. */
-export function createOfferingPrices(): OfferingPriceSession {
-  return createOfferingPriceSession({
-    metrics: hydration.metricsByKey,
-    // Leaving the Inventory pauses the queue; the session wakes it before it asks.
-    enqueue: hydration.enqueue,
-    cancel: hydration.cancel,
-    resume: hydration.resume,
-    // A second past the cooldown, so the retry is not turned away by it.
-    retryDelayMs: PRICE_TRANSIENT_RETRY_MS + 1_000,
-    maxRetries: 3,
-  });
-}
+/**
+ * The renderer's price cache as the Offerings read it. It emits again whenever the
+ * startup load finishes, the market catalog arrives, or the cache takes new prices,
+ * so a value derived from it re-reads the cache. Nothing here asks the market.
+ */
+export const offeringPriceSource: Readable<OfferingPriceSource> = derived(
+  [startupPriceCacheReady, wfmItems, priceCacheRevision],
+  ([ready, catalog]): OfferingPriceSource => ({
+    // Until the catalog is in a row has no slug to look up, so it is not a dash yet.
+    loaded: ready && Object.keys(catalog).length > 0,
+    priceOf: getCachedMedian,
+  }),
+);

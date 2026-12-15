@@ -24,7 +24,7 @@ import {
   priceRetryKey,
   itemPriceRank,
   orderRetryKey,
-  isPriceResolved,
+  hasResolvedPrice,
   hasRankPairCoverage,
 } from "./hydrationHelpers.js";
 import { getCachedMedian, getCachedRankOrderSummary } from "./hydrationCacheHelpers.js";
@@ -60,25 +60,6 @@ export function canRetryMissingDucats(
   if (!metric.slug) return false;
   if (item.inventoryGroup !== "all_parts" && item.inventoryGroup !== "full_sets") return false;
   return ctx.getMissingDucatRetryCount(key) < MAX_DUCAT_RETRY_PER_ITEM;
-}
-
-/**
- * Order flags can be set with no summary behind them (a pass that never asked for
- * orders, or one that could not reach the network), and a request that can fetch
- * must not take those flags for an answer. A real "no orders" reply is cached too.
- */
-function hasMissingOrderSummaries(
-  item: InventoryBaseItem,
-  existing: ItemMetrics | undefined,
-  needs: MetricNeeds,
-): boolean {
-  if (!needs.price || !needs.orders || needs.network !== true) return false;
-  if (!isRankedGroup(item.inventoryGroup) || item.tradable !== true) return false;
-  const maxRank = resolveRankedMaxRank(item);
-  const slug = normalizeWfmSlug(existing?.slug || item.marketSlug);
-  if (maxRank == null || !slug) return false;
-  if (isExcludedRankedMarketItem(item.name, item.marketSlug)) return false;
-  return !getCachedRankOrderSummary(slug, 0) || !getCachedRankOrderSummary(slug, maxRank);
 }
 
 function finiteMetricNumber(value: unknown): number | null {
@@ -139,12 +120,15 @@ export async function hydrateItemMetrics(
 
   // no-network passes stamp hasPrice without a value - let a network pass redo
   // those (real no-listing answers sit behind the retry cooldown)
-  const priceResolved = isPriceResolved(existing, needs);
-  const ordersCovered = !hasMissingOrderSummaries(item, existing, needs);
+  const hasPriceValue =
+    finiteMetricNumber(existing?.platinum) != null ||
+    finiteMetricNumber(existing?.platinumR0) != null ||
+    finiteMetricNumber(existing?.platinumRmax) != null;
+  const priceResolved = hasResolvedPrice(existing) && (needs.network !== true || hasPriceValue);
 
   if (
     existing &&
-    (!needs.price || (!rankMismatch && priceResolved && rankPairCovered && ordersCovered)) &&
+    (!needs.price || (!rankMismatch && priceResolved && rankPairCovered)) &&
     (!needs.ducats || existing.hasDucats) &&
     iconReady &&
     !retryMissingDucats &&
@@ -411,7 +395,7 @@ export async function hydrateItemMetrics(
         hasPriceR0 = true;
       }
 
-      if (!hasPriceRmax && allowNetworkFetch && needs.rankZeroOnly !== true) {
+      if (!hasPriceRmax && allowNetworkFetch) {
         platinumRmax = await fetchRankPrice(rankedMaxRank);
         hasPriceRmax = true;
       }
@@ -454,9 +438,6 @@ export async function hydrateItemMetrics(
           wtbR0 = cachedRank0.wtb;
           hasOrdersR0 = true;
           shouldRefreshRank0 = !cachedRank0.fresh;
-        } else {
-          // A flag with no summary behind it is not an answer.
-          shouldRefreshRank0 = true;
         }
 
         const cachedRankMax = getCachedRankOrderSummary(ordersSlug, rankedMaxRank);
@@ -465,8 +446,6 @@ export async function hydrateItemMetrics(
           wtbRmax = cachedRankMax.wtb;
           hasOrdersRmax = true;
           shouldRefreshRankMax = !cachedRankMax.fresh;
-        } else {
-          shouldRefreshRankMax = true;
         }
       }
 

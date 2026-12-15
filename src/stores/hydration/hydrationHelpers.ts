@@ -1,4 +1,4 @@
-import type { InventoryBaseItem, ItemMetrics, MetricNeeds } from "../../lib/inventoryMarket.js";
+import type { InventoryBaseItem, ItemMetrics } from "../../lib/inventoryMarket.js";
 import {
   normalizeRank,
   isRankedGroup,
@@ -61,40 +61,14 @@ export function hasResolvedPrice(metric: ItemMetrics | undefined): boolean {
   return false;
 }
 
-function finiteNumber(value: unknown): boolean {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-/** A price number is on the metric, as opposed to a settled flag with nothing behind it. */
-export function hasPriceValue(metric: ItemMetrics | undefined): boolean {
-  return (
-    finiteNumber(metric?.platinum) ||
-    finiteNumber(metric?.platinumR0) ||
-    finiteNumber(metric?.platinumRmax)
-  );
-}
-
-/**
- * Whether a request can skip the price fetch. Cache-only passes stamp hasPrice
- * without a value, so a request allowed to use the network must find a number
- * there; a real no-listing answer sits behind the retry cooldown instead.
- */
-export function isPriceResolved(
-  metric: ItemMetrics | undefined,
-  needs: Pick<MetricNeeds, "network">,
-): boolean {
-  return hasResolvedPrice(metric) && (needs.network !== true || hasPriceValue(metric));
-}
-
 export function hasRankPairCoverage(
   metric: ItemMetrics | undefined,
   item: InventoryBaseItem,
-  needs: Partial<Pick<MetricNeeds, "orders" | "rankZeroOnly">>,
+  needs: { orders?: boolean },
 ): boolean {
   if (!isRankedGroup(item.inventoryGroup)) return true;
 
-  const hasPricePair =
-    metric?.hasPriceR0 === true && (needs.rankZeroOnly === true || metric?.hasPriceRmax === true);
+  const hasPricePair = metric?.hasPriceR0 === true && metric?.hasPriceRmax === true;
   if (!hasPricePair) return false;
   if (!needs.orders) return true;
   if (item.tradable !== true) return true;

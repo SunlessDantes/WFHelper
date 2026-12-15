@@ -5,9 +5,7 @@ import {
   offeringMarketItems,
   offeringValues,
   offeringKey,
-  OFFERING_PRICE_NEEDS,
-  OFFERING_REQUEST_LIMIT,
-  planOfferingRequests,
+  cachedRankZeroPrice,
   platPerThousandStanding,
   sortOfferingsByValue,
   type OfferingValue,
@@ -198,62 +196,6 @@ describe("isOfferingLocked", () => {
   });
 });
 
-describe("planOfferingRequests", () => {
-  const rowsOf = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({
-      name: `Item ${index}`,
-      internalName: `/Lotus/Types/Item${index}`,
-      uniqueName: `/Lotus/Types/Item${index}`,
-      inventoryGroup: "misc",
-      tradable: true,
-    })) as unknown as Parameters<typeof planOfferingRequests>[0];
-  const keysOf = (plan: ReturnType<typeof planOfferingRequests>) =>
-    plan.map((row) => row.uniqueName);
-
-  it("puts the rows the list shows first, in the order it shows them", () => {
-    const rows = rowsOf(6);
-    const shown = ["/Lotus/Types/Item4", "/Lotus/Types/Item1", "/Lotus/Types/Item5"];
-    expect(keysOf(planOfferingRequests(rows, shown))).toEqual(shown);
-  });
-
-  it("leaves out the rows the filters hide", () => {
-    const rows = rowsOf(6);
-    const plan = planOfferingRequests(rows, ["/Lotus/Types/Item2", "/Lotus/Types/Item0"]);
-    expect(keysOf(plan)).toEqual(["/Lotus/Types/Item2", "/Lotus/Types/Item0"]);
-  });
-
-  it("never asks for more than the cap, keeping the first rows", () => {
-    const rows = rowsOf(OFFERING_REQUEST_LIMIT + 40);
-    const shown = rows.map((row) => row.uniqueName as string).reverse();
-    const plan = planOfferingRequests(rows, shown);
-    expect(plan).toHaveLength(OFFERING_REQUEST_LIMIT);
-    expect(keysOf(plan)).toEqual(shown.slice(0, OFFERING_REQUEST_LIMIT));
-    expect(planOfferingRequests(rows, shown, 5)).toHaveLength(5);
-  });
-
-  it("skips rows with no market and lists a repeated key once", () => {
-    const rows = rowsOf(2);
-    (rows[1] as { tradable: boolean }).tradable = false;
-    const plan = planOfferingRequests(rows, [
-      "/Lotus/Types/Item1",
-      "/Lotus/Types/Item0",
-      "/Lotus/Types/Item0",
-      "/Lotus/Types/Unknown",
-    ]);
-    expect(keysOf(plan)).toEqual(["/Lotus/Types/Item0"]);
-  });
-
-  it("asks the queue for the rank-0 price only", () => {
-    expect(OFFERING_PRICE_NEEDS).toMatchObject({
-      price: true,
-      network: true,
-      orders: false,
-      ducats: false,
-      rankZeroOnly: true,
-    });
-  });
-});
-
 describe("offering market values", () => {
   const SERRATION = "/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod";
   const GALLIUM = "/Lotus/Types/Items/MiscItems/Gallium";
@@ -292,66 +234,81 @@ describe("offering market values", () => {
     offering(MISSING, 1000),
   ];
 
-  it("builds rows for known items, reusing the inventory's rank-split metric key", () => {
+  const SERRATION_KEY = "serration:rank-v3:r0";
+  const SERRATION_MAX_KEY = "serration:rank-v3:r10";
+  const priceOf = (cache: Record<string, number>) => (key: string) => cache[key] ?? null;
+
+  it("builds rows for known items with their market slug", () => {
     const rows = offeringMarketItems(items, db, wfm);
-    expect(rows.map((row) => row.internalName).sort()).toEqual(
-      [GALLIUM, `${SERRATION}#r0m10`, SIGIL].sort(),
-    );
+    expect(rows.map((row) => row.internalName).sort()).toEqual([GALLIUM, SERRATION, SIGIL].sort());
     const mod = rows.find((row) => row.uniqueName === SERRATION);
     expect(mod?.inventoryGroup).toBe("mods");
     expect(mod?.marketSlug).toBe("serration");
   });
 
-  it("prices tradable items from the shared metrics and leaves the rest without a value", () => {
+  it("reads the rank-0 price from the cache, and a max-rank-only entry gives no value", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const loaded = true;
+    const rankZero = offeringValues(items, rows, {
+      loaded,
+      priceOf: priceOf({ [SERRATION_KEY]: 40, [SERRATION_MAX_KEY]: 90 }),
+    });
+    expect(rankZero.get(SERRATION)).toEqual({ plat: 40, perThousand: 1.6, loading: false });
+
+    const maxOnly = offeringValues(items, rows, {
+      loaded,
+      priceOf: priceOf({ [SERRATION_MAX_KEY]: 90 }),
+    });
+    expect(maxOnly.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: false });
+  });
+
+  it("prices an unranked item under its bare slug and values a stack by its quantity", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const values = offeringValues(items, rows, { loaded: true, priceOf: priceOf({ gallium: 5 }) });
+    // A zero standing cost has no ratio.
+    expect(values.get(GALLIUM)).toEqual({ plat: 15, perThousand: null, loading: false });
+  });
+
+  it("shows a placeholder until the cache has loaded, then a dash for a missing price", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const none = priceOf({});
+    const notLoaded = offeringValues(items, rows, { loaded: false, priceOf: none });
+    expect(notLoaded.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: true });
+    expect(notLoaded.get(GALLIUM)?.loading).toBe(true);
+
+    const loaded = offeringValues(items, rows, { loaded: true, priceOf: none });
+    expect(loaded.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: false });
+    expect(loaded.get(GALLIUM)).toEqual({ plat: null, perThousand: null, loading: false });
+  });
+
+  it("never marks a price that is cached as loading", () => {
     const rows = offeringMarketItems(items, db, wfm);
     const values = offeringValues(items, rows, {
-      [`${SERRATION}#r0m10`]: {
-        platinum: 40,
-        ducats: null,
-        slug: "serration",
-        thumb: null,
-        icon: null,
-        hasPrice: true,
-        hasDucats: true,
-        hasMeta: true,
-      },
+      loaded: false,
+      priceOf: priceOf({ [SERRATION_KEY]: 40 }),
     });
     expect(values.get(SERRATION)).toEqual({ plat: 40, perThousand: 1.6, loading: false });
-    // Still on its way: no metric yet.
-    expect(values.get(GALLIUM)).toEqual({ plat: null, perThousand: null, loading: true });
-    // Untradable and unknown items have no market at all.
+  });
+
+  it("leaves untradable and unknown items without a market", () => {
+    const rows = offeringMarketItems(items, db, wfm);
+    const values = offeringValues(items, rows, { loaded: true, priceOf: priceOf({}) });
     expect(values.has(SIGIL)).toBe(false);
     expect(values.has(MISSING)).toBe(false);
   });
 
-  it("values a stack by its quantity and counts a settled price with no data as not loading", () => {
-    const rows = offeringMarketItems(items, db, wfm);
-    const values = offeringValues(items, rows, {
-      [GALLIUM]: {
-        platinum: 5,
-        ducats: null,
-        slug: "gallium",
-        thumb: null,
-        icon: null,
-        hasPrice: true,
-        hasDucats: true,
-        hasMeta: true,
-      },
-      [`${SERRATION}#r0m10`]: {
-        platinum: null,
-        ducats: null,
-        slug: "serration",
-        thumb: null,
-        icon: null,
-        hasPrice: true,
-        hasDucats: true,
-        hasMeta: true,
-      },
+  it("reads rank 0 only for a ranked row, and the bare slug first for the rest", () => {
+    const cache = priceOf({
+      "mod:rank-v3:r0": 7,
+      "mod:rank-v3:r5": 70,
+      thing: 3,
+      "thing:rank-v3:r0": 9,
     });
-    // A zero standing cost has no ratio.
-    expect(values.get(GALLIUM)).toEqual({ plat: 15, perThousand: null, loading: false });
-    expect(values.get(SERRATION)).toEqual({ plat: null, perThousand: null, loading: false });
+    expect(cachedRankZeroPrice({ marketSlug: "mod", inventoryGroup: "mods" }, cache)).toBe(7);
+    expect(cachedRankZeroPrice({ marketSlug: "thing", inventoryGroup: "misc" }, cache)).toBe(3);
+    expect(cachedRankZeroPrice({ marketSlug: null, inventoryGroup: "mods" }, cache)).toBeNull();
   });
+
   it("trusts the catalog for a weapon-part recipe it lists, as the Inventory does", () => {
     const AEGIS = "/Lotus/Types/Recipes/Weapons/WeaponParts/ArchSwordShieldAegis";
     const CRAFTED = "/Lotus/Types/Recipes/Weapons/WeaponParts/CraftedHiltComponent";
@@ -376,8 +333,8 @@ describe("offering market values", () => {
     // Unlisted, so a crafted component nobody can sell: no market row at all.
     expect(rows.some((row) => row.uniqueName === CRAFTED)).toBe(false);
 
-    const values = offeringValues(recipes, rows, {});
-    expect(values.get(AEGIS)).toEqual({ plat: null, perThousand: null, loading: true });
+    const values = offeringValues(recipes, rows, { loaded: true, priceOf: priceOf({}) });
+    expect(values.get(AEGIS)).toEqual({ plat: null, perThousand: null, loading: false });
     expect(values.has(CRAFTED)).toBe(false);
   });
 
@@ -389,28 +346,5 @@ describe("offering market values", () => {
       {},
     );
     expect(rows[0]?.tradable).toBe(true);
-  });
-
-  it("shows no value for a row nobody asked for, and a settled dash once it gave up", () => {
-    const rows = offeringMarketItems(items, db, wfm);
-    const asked = offeringValues(items, rows, {}, { requested: new Set([GALLIUM]) });
-    expect(asked.get(GALLIUM)?.loading).toBe(true);
-    expect(asked.has(SERRATION)).toBe(false);
-
-    const failed = {
-      [GALLIUM]: {
-        platinum: null,
-        ducats: null,
-        slug: "gallium",
-        thumb: null,
-        icon: null,
-        hasPrice: false,
-        hasDucats: true,
-        hasMeta: true,
-      },
-    };
-    expect(offeringValues(items, rows, failed).get(GALLIUM)?.loading).toBe(true);
-    const gaveUp = offeringValues(items, rows, failed, { gaveUp: new Set([GALLIUM]) });
-    expect(gaveUp.get(GALLIUM)).toEqual({ plat: null, perThousand: null, loading: false });
   });
 });
