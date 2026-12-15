@@ -61,16 +61,23 @@ function saleDialog(stamp: string, item: string, partner: string, platinum: numb
   ];
 }
 
-function order(itemName: string, itemUrlName: string, modRank: number | null) {
+function order(
+  itemName: string,
+  itemUrlName: string,
+  modRank: number | null,
+  bundle: { platinum: number; quantity: number; perTrade: number } = {
+    platinum: 150,
+    quantity: 1,
+    perTrade: 1,
+  },
+) {
   return {
     id: `o-${itemUrlName}`,
     itemId: `id-${itemUrlName}`,
     itemName,
     itemUrlName,
     itemThumb: null,
-    platinum: 150,
-    quantity: 1,
-    perTrade: 1,
+    ...bundle,
     modRank,
     type: "sell",
     visible: true,
@@ -115,6 +122,26 @@ describe("price warning from the log", () => {
     hoisted.orders = [order("Ammo Drum", "ammo_drum", 0)];
     append(saleDialog("785.651", "Ammo Drum (UNCOMMON RANK 0)", "Buyer", 1));
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+  });
+
+  describe("a listing that sells a bundle per price", () => {
+    const bundled = () =>
+      order("Vitus Essence", "vitus_essence", null, { platinum: 30, quantity: 6, perTrade: 3 });
+
+    it("stays quiet when the bundle's price is paid in full", async () => {
+      hoisted.orders = [bundled()];
+      append(saleDialog("685.651", "Vitus Essence x 3", "Buyer", 30));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(hoisted.show).not.toHaveBeenCalled();
+    });
+
+    it("warns when a platinum is missing, listing the bundle's price", async () => {
+      hoisted.orders = [bundled()];
+      append(saleDialog("686.651", "Vitus Essence x 3", "Buyer", 29));
+      await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+      expect(hoisted.show.mock.calls[0][1]).toBe("price-low");
+      expect(hoisted.show.mock.calls[0][0]).toMatchObject({ platinum: 29, listedPlatinum: 30 });
+    });
   });
 
   it("warns for a veiled riven sold far below its listing", async () => {
@@ -167,6 +194,20 @@ describe("price warning from the log", () => {
     rivenDialog("1385.651", 1);
     await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
     expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("matches an auction whose suffix carries an accent the dialog lacks", async () => {
+    hoisted.contracts = [auction(100, "auction-accent", "Visio-Crítatis")];
+    rivenDialog("1385.751", 1);
+    await vi.waitFor(() => expect(hoisted.show).toHaveBeenCalled(), { timeout: 2000 });
+    expect(hoisted.show.mock.calls[0][0]).toMatchObject({ listedPlatinum: 100 });
+  });
+
+  it("stays quiet when the only auction has another accented roll", async () => {
+    hoisted.contracts = [auction(500, "auction-other", "Croní-Tempis")];
+    rivenDialog("1385.851", 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hoisted.show).not.toHaveBeenCalled();
   });
 
   it("stays quiet when the only auction of the weapon has another roll", async () => {

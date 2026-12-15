@@ -806,6 +806,88 @@ describe("tradeWfmMatcher", () => {
       ).toMatchObject({ orderId: "bundle_order", quantity: 6 });
     });
 
+    it("carries the bundle size so the listing's price can be counted per bundle", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "bundle_order",
+            orderType: "sell",
+            platinum: 30,
+            quantity: 6,
+            perTrade: 3,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Vitus Essence",
+            itemUrlName: "vitus_essence",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+
+      expect(
+        await matchOne({
+          partner: "Buyer",
+          platChange: 30,
+          type: "sale",
+          items: [{ displayName: "Vitus Essence", count: 3, direction: "given" }],
+        }),
+      ).toMatchObject({ orderId: "bundle_order", quantity: 3, platinum: 30, perTrade: 3 });
+    });
+
+    it("carries the bundle size of a set listing", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "bundle_set",
+            orderType: "sell",
+            platinum: 60,
+            quantity: 4,
+            perTrade: 2,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Corinth Prime Set",
+            itemUrlName: "corinth_prime_set",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+      const partSlugs: Record<string, string> = {
+        "Corinth Prime Blueprint": "corinth_prime_blueprint",
+        "Corinth Prime Barrel": "corinth_prime_barrel",
+      };
+      mockLookupByName.mockImplementation((name: string) =>
+        partSlugs[name] ? catalogItem(partSlugs[name]) : null,
+      );
+      mockResolveSetMembership.mockResolvedValue(
+        resolvedSet(Object.values(partSlugs).map((slug) => ({ slug, quantityInSet: 1 }))),
+      );
+
+      const result = await matchTradeToOrdersWithCoverage({
+        partner: "Buyer",
+        platChange: 60,
+        type: "sale",
+        items: Object.keys(partSlugs).map((displayName) => ({
+          displayName,
+          count: 2,
+          direction: "given" as const,
+        })),
+      });
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0]).toMatchObject({
+        orderId: "bundle_set",
+        quantity: 2,
+        platinum: 60,
+        perTrade: 2,
+      });
+    });
+
     it("does not call a set-listed trade complete when the bundle size rejects it", async () => {
       mockGetMyOrders.mockResolvedValue({
         sell: [
@@ -1383,6 +1465,37 @@ describe("tradeWfmMatcher", () => {
       });
 
       expect((await matchOne(rivenSale))?.orderId).toBe("auction-solo");
+    });
+
+    it("matches an auction whose suffix carries an accent the dialog lacks", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [
+          contract({
+            id: "auction-accent",
+            weaponUrlName: "rubico",
+            rivenSuffix: "Visio-Crítatis",
+          }),
+          contract({ id: "auction-other", weaponUrlName: "rubico", rivenSuffix: "croni-tempis" }),
+        ],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      expect((await matchOne(rivenSale))?.orderId).toBe("auction-accent");
+    });
+
+    it("rejects the only auction when its accented roll differs", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [
+          contract({ id: "auction-other", weaponUrlName: "rubico", rivenSuffix: "Croní-Tempis" }),
+        ],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      expect((await matchTradeToOrdersWithCoverage(rivenSale)).matches).toEqual([]);
     });
 
     it("closes nothing when several rivens for the weapon are listed", async () => {

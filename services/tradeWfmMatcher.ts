@@ -41,10 +41,19 @@ interface PreparedTradeItem {
   remaining: number;
 }
 
+function perTradeOf(order: NormalisedOrder): number {
+  return Math.max(1, order.perTrade ?? 1);
+}
+
 function closeableQuantity(order: NormalisedOrder, tradedQuantity: number): number {
   const available = Math.min(tradedQuantity, order.quantity || 1);
-  const perTrade = Math.max(1, order.perTrade ?? 1);
-  return available % perTrade === 0 ? available : 0;
+  return available % perTradeOf(order) === 0 ? available : 0;
+}
+
+// A localized client can store "Visi-crítacan"; the dialog spells it without the
+// accent, and the slug fold would turn the accented letter into a separator.
+function rivenSuffixKey(suffix: string): string | null {
+  return normalizeForSlug(suffix.normalize("NFD").replace(/\p{M}/gu, ""));
 }
 
 async function matchesTradeRank(order: NormalisedOrder, rank: number): Promise<boolean> {
@@ -214,6 +223,7 @@ export async function matchTradeToOrdersWithCoverage(
       itemThumb: bestMatch.itemThumb || null,
       quantity: closeQty,
       platinum: bestMatch.platinum || 0,
+      perTrade: perTradeOf(bestMatch),
       partner: trade.partner,
       type: trade.type,
     });
@@ -263,15 +273,15 @@ async function matchRivenContracts(
         contract.weaponUrlName &&
         normalizeForSlug(contract.weaponUrlName) === weaponSlug,
     );
-    const suffixSlug = normalizeForSlug(riven.suffix);
+    const suffixSlug = rivenSuffixKey(riven.suffix);
     const exact = sameWeapon.filter(
-      (contract) => contract.rivenSuffix && normalizeForSlug(contract.rivenSuffix) === suffixSlug,
+      (contract) => contract.rivenSuffix && rivenSuffixKey(contract.rivenSuffix) === suffixSlug,
     );
     // A sole auction of the weapon stands in only when its roll is unknown: a
     // known roll that differs is another riven.
     const [sole] = sameWeapon;
     const soleFits =
-      sameWeapon.length === 1 && (!suffixSlug || !normalizeForSlug(sole.rivenSuffix ?? ""));
+      sameWeapon.length === 1 && (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? ""));
     const best = exact[0] || (soleFits ? sole : null);
     if (!best) {
       log.info(
@@ -382,6 +392,7 @@ async function matchSetOrders(
       itemThumb: best.itemThumb || null,
       quantity: closeQty,
       platinum: best.platinum || 0,
+      perTrade: perTradeOf(best),
       partner: trade.partner,
       type: trade.type,
     });
