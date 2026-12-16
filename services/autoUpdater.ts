@@ -102,6 +102,21 @@ function isPrereleaseVersion(version: string | null | undefined): boolean {
   return !!version && version.split("+")[0].includes("-");
 }
 
+// A prerelease that must not be offered or installed while betas are off.
+function isBlockedBeta(version: string | null | undefined): boolean {
+  return !betaUpdatesEnabled && isPrereleaseVersion(version);
+}
+
+function dropBeta(message: string): void {
+  setUpdateState("not-available", {
+    version: null,
+    releaseName: null,
+    releaseDate: null,
+    releaseNotes: null,
+    message,
+  });
+}
+
 function isDownloadBusy(): boolean {
   return updateState.status === "downloading" || updateState.status === "downloaded";
 }
@@ -303,6 +318,13 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
   });
 
   autoUpdater.on("update-downloaded", (info: UpdateDownloadedEvent) => {
+    // Betas were turned off during the download: don't offer the install.
+    if (isBlockedBeta(info?.version)) {
+      log.info(`Dropping downloaded prerelease ${info?.version}; beta updates are off`);
+      dropBeta("You are on the latest version.");
+      void checkForUpdates("settings");
+      return;
+    }
     log.info("Update downloaded:", info?.version);
     setUpdateState("downloaded", {
       ...toInfoPatch(info),
@@ -330,8 +352,14 @@ export function setBetaUpdatesEnabled(enabled: boolean): void {
 
   autoUpdater.allowPrerelease = enabled;
   log.info(`Beta updates ${enabled ? "enabled" : "disabled"}`);
+  // A finished download is only kept if it is stable. A beta still downloading
+  // is dropped when it completes (update-downloaded handler).
+  if (updateState.status === "downloaded" && isBlockedBeta(updateState.version)) {
+    log.info(`Dropping downloaded prerelease ${updateState.version}; beta updates are off`);
+    dropBeta("You are on the latest version.");
+  }
   // Don't interrupt an in-flight download or a ready-to-install update.
-  if (updateState.status === "downloading" || updateState.status === "downloaded") return;
+  if (isDownloadBusy()) return;
   // A pending check is reused (here and in electron-updater); its result is
   // discarded as stale and a fresh check runs once it settles.
   void checkForUpdates("settings");
@@ -425,16 +453,10 @@ export async function downloadUpdate(): Promise<{
   if (updateState.status !== "available") {
     return { ok: false, message: "No update available to download.", state: updateState };
   }
-  if (!betaUpdatesEnabled && isPrereleaseVersion(updateState.version)) {
+  if (isBlockedBeta(updateState.version)) {
     const message = "Beta updates are off; that beta is no longer offered.";
     log.info(`Refusing prerelease download ${updateState.version} while beta updates are off`);
-    setUpdateState("not-available", {
-      version: null,
-      releaseName: null,
-      releaseDate: null,
-      releaseNotes: null,
-      message,
-    });
+    dropBeta(message);
     return { ok: false, message, state: updateState };
   }
 
@@ -452,6 +474,12 @@ export async function downloadUpdate(): Promise<{
 export function installDownloadedUpdate(): { ok: boolean; message?: string } {
   if (updateState.status !== "downloaded") {
     return { ok: false, message: "No downloaded update is ready to install." };
+  }
+  if (isBlockedBeta(updateState.version)) {
+    const message = "Beta updates are off; that beta is no longer offered.";
+    log.info(`Refusing prerelease install ${updateState.version} while beta updates are off`);
+    dropBeta(message);
+    return { ok: false, message };
   }
 
   setUpdateState("installing", {

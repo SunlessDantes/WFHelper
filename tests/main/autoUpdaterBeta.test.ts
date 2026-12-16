@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     on: vi.fn(),
     checkForUpdates: vi.fn(async (): Promise<unknown> => null),
     downloadUpdate: vi.fn(async () => []),
+    quitAndInstall: vi.fn(),
   },
   feedConfig: "provider: generic\n",
   releaseProbe: null as (() => void) | null,
@@ -66,6 +67,7 @@ describe("beta updates setting", () => {
     state.updater.checkForUpdates.mockReset();
     state.updater.checkForUpdates.mockImplementation(async () => null);
     state.updater.downloadUpdate.mockClear();
+    state.updater.quitAndInstall.mockClear();
   });
 
   it("leaves prereleases off by default", async () => {
@@ -228,5 +230,82 @@ describe("beta updates setting", () => {
 
     expect(result.ok).toBe(true);
     expect(state.updater.downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a prerelease that was downloaded before betas were turned off", () => {
+    it("is dropped on opt-out and a stable re-check runs", async () => {
+      const updater = await loadUpdater();
+      updater.setBetaUpdatesEnabled(true);
+      updater.initialize(fakeWindow);
+      emit("update-downloaded", { version: "2.4.0-beta.1" });
+      expect(updater.getUpdateState().status).toBe("downloaded");
+
+      updater.setBetaUpdatesEnabled(false);
+
+      expect(updater.getUpdateState().status).not.toBe("downloaded");
+      expect(updater.getUpdateState().version).toBeNull();
+      await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1));
+      expect(updater.installDownloadedUpdate().ok).toBe(false);
+    });
+
+    it("is dropped when the download finishes after the opt-out", async () => {
+      const updater = await loadUpdater();
+      updater.setBetaUpdatesEnabled(true);
+      updater.initialize(fakeWindow);
+      emit("download-progress", { percent: 40 });
+      expect(updater.getUpdateState().status).toBe("downloading");
+
+      updater.setBetaUpdatesEnabled(false);
+      // The download is left running and no check starts yet.
+      await Promise.resolve();
+      expect(updater.getUpdateState().status).toBe("downloading");
+      expect(state.updater.checkForUpdates).not.toHaveBeenCalled();
+
+      emit("update-downloaded", { version: "2.4.0-beta.1" });
+
+      expect(updater.getUpdateState().status).toBe("not-available");
+      expect(updater.getUpdateState().version).toBeNull();
+      await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1));
+    });
+
+    it("cannot be installed while betas are off", async () => {
+      const updater = await loadUpdater();
+      updater.setBetaUpdatesEnabled(true);
+      updater.initialize(fakeWindow);
+      emit("update-downloaded", { version: "2.4.0-beta.1" });
+      // Flip the setting through the path that skips the drop (updater not
+      // enabled), so only the install guard stands between the user and the beta.
+      const { app } = await import("electron");
+      (app as { isPackaged: boolean }).isPackaged = false;
+      try {
+        updater.setBetaUpdatesEnabled(false);
+        expect(updater.getUpdateState().status).toBe("downloaded");
+      } finally {
+        (app as { isPackaged: boolean }).isPackaged = true;
+      }
+
+      const result = updater.installDownloadedUpdate();
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(result.ok).toBe(false);
+      expect(state.updater.quitAndInstall).not.toHaveBeenCalled();
+      expect(updater.getUpdateState().status).not.toBe("installing");
+    });
+
+    it("keeps a downloaded stable update on opt-out", async () => {
+      const updater = await loadUpdater();
+      updater.setBetaUpdatesEnabled(true);
+      updater.initialize(fakeWindow);
+      emit("update-downloaded", { version: "2.4.0" });
+
+      updater.setBetaUpdatesEnabled(false);
+      await Promise.resolve();
+
+      expect(updater.getUpdateState()).toMatchObject({ status: "downloaded", version: "2.4.0" });
+      expect(state.updater.checkForUpdates).not.toHaveBeenCalled();
+      expect(updater.installDownloadedUpdate().ok).toBe(true);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(state.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -125,6 +125,7 @@ describe("electron-updater GitHub feed selection (real provider)", () => {
     currentVersion: string;
     allowPrerelease: boolean;
     releases: Release[];
+    platform?: typeof process.platform;
   }) {
     const host = await startGithubHost(options.releases);
     try {
@@ -141,6 +142,12 @@ describe("electron-updater GitHub feed selection (real provider)", () => {
         onQuit: () => undefined,
       });
       updater.logger = null;
+      // The metadata file name depends on the platform (latest.yml on Windows,
+      // latest-linux.yml on Linux); pin it so the run is the same on every OS.
+      (updater as unknown as { _testOnlyOptions: unknown })._testOnlyOptions = {
+        platform: options.platform ?? "win32",
+        isUseDifferentialDownload: false,
+      };
       // Set before setFeedURL so the provider is built with this executor.
       (updater as unknown as { httpExecutor: unknown }).httpExecutor = new NodeHttpExecutor();
       updater.setFeedURL({
@@ -177,6 +184,22 @@ describe("electron-updater GitHub feed selection (real provider)", () => {
     expect(result?.updateInfo.version).toBe("2.2.2-beta.1");
     expect(result?.isUpdateAvailable).toBe(true);
     expect(requests).toContain(`/${OWNER}/${REPO}/releases/download/v2.2.2-beta.1/latest.yml`);
+  });
+
+  it.each([
+    ["win32", "latest.yml"],
+    ["linux", "latest-linux.yml"],
+    ["darwin", "latest-mac.yml"],
+  ] as const)("requests the %s metadata file name (%s)", async (platform, fileName) => {
+    const { result, requests } = await check({
+      currentVersion: "2.2.1",
+      allowPrerelease: true,
+      releases: feed,
+      platform,
+    });
+
+    expect(result?.updateInfo.version).toBe("2.2.2-beta.1");
+    expect(requests).toContain(`/${OWNER}/${REPO}/releases/download/v2.2.2-beta.1/${fileName}`);
   });
 
   it("stays on the stable release when betas are off", async () => {
