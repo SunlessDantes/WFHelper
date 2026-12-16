@@ -35,6 +35,9 @@ describe("isRelicVaulted", () => {
     expect(isRelicVaulted({} as never, false)).toBe(false);
     expect(isRelicVaulted({ vaulted: true, dropCount: 0 } as never, false)).toBe(true);
     expect(isRelicVaulted({ vaulted: false, drops: [] } as never, false)).toBe(false);
+    // A row's own drops still win over its flag.
+    expect(isRelicVaulted({ vaulted: true, drops: drop } as never, false)).toBe(false);
+    expect(isRelicVaulted({ vaulted: true, dropCount: 2 } as never, false)).toBe(false);
   });
 });
 

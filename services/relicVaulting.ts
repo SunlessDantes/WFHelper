@@ -30,9 +30,10 @@ export function hasRelicDropData(relics: Iterable<RelicEligibilityFields>): bool
 // With drop data, a relic is vaulted when it drops nowhere: against the live table, @wfcd/items
 // 1.1276.58 lists drops correctly for all 840 relics, but its vaulted flag is wrong for 56 of
 // them, in both directions (Lith C15 flagged unvaulted with no drops, Lith A14 flagged vaulted
-// while it drops). WFCD omits `drops` when a relic has none. Without any drop data, the flag is
-// the only signal left.
+// while it drops). WFCD omits `drops` when a relic has none. Without refinement drop data, the
+// flag decides, except that a row listing its own drops is never vaulted.
 export function isRelicVaulted(relic: RelicVaultFields, sourceHasDrops: boolean): boolean {
-  if (!sourceHasDrops) return Boolean(relic.vaulted);
-  return dropCountOf(relic) === 0;
+  const drops = dropCountOf(relic);
+  if (!sourceHasDrops) return Boolean(relic.vaulted) && drops === 0;
+  return drops === 0;
 }
