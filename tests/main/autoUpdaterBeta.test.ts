@@ -7,7 +7,8 @@ const state = vi.hoisted(() => ({
     autoInstallOnAppQuit: true,
     logger: null as unknown,
     on: vi.fn(),
-    checkForUpdates: vi.fn(async () => null),
+    checkForUpdates: vi.fn(async (): Promise<unknown> => null),
+    downloadUpdate: vi.fn(async () => []),
   },
 }));
 
@@ -37,7 +38,10 @@ describe("beta updates setting", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     state.updater.allowPrerelease = false;
-    state.updater.checkForUpdates.mockClear();
+    state.updater.on.mockClear();
+    state.updater.checkForUpdates.mockReset();
+    state.updater.checkForUpdates.mockImplementation(async () => null);
+    state.updater.downloadUpdate.mockClear();
   });
 
   it("leaves prereleases off by default", async () => {
@@ -70,5 +74,82 @@ describe("beta updates setting", () => {
     updater.setBetaUpdatesEnabled(false);
     await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(2));
     expect(state.updater.allowPrerelease).toBe(false);
+  });
+
+  function emit(event: string, payload: unknown) {
+    const calls = state.updater.on.mock.calls.filter((call) => call[0] === event);
+    const handler = calls[calls.length - 1]?.[1] as (info: unknown) => void;
+    handler(payload);
+  }
+
+  it("drops a beta from a check that started before betas were turned off", async () => {
+    const updater = await loadUpdater();
+    updater.setBetaUpdatesEnabled(true);
+    updater.initialize(fakeWindow);
+
+    let finishOldCheck!: () => void;
+    state.updater.checkForUpdates.mockImplementationOnce(
+      () => new Promise((resolve) => (finishOldCheck = () => resolve(null))),
+    );
+    const oldCheck = updater.checkForUpdates("manual");
+    await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1));
+
+    updater.setBetaUpdatesEnabled(false);
+    // The pending check is reused, so no second check starts yet.
+    await Promise.resolve();
+    expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    emit("update-available", { version: "2.4.0-beta.1" });
+    finishOldCheck();
+    await oldCheck;
+
+    expect(updater.getUpdateState().status).not.toBe("available");
+    expect(updater.getUpdateState().version).not.toBe("2.4.0-beta.1");
+    await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the result of a check that started under the current setting", async () => {
+    const updater = await loadUpdater();
+    updater.setBetaUpdatesEnabled(true);
+    updater.initialize(fakeWindow);
+
+    state.updater.checkForUpdates.mockImplementationOnce(async () => {
+      emit("update-available", { version: "2.4.0-beta.1" });
+      return null;
+    });
+    await updater.checkForUpdates("manual");
+
+    expect(updater.getUpdateState()).toMatchObject({
+      status: "available",
+      version: "2.4.0-beta.1",
+    });
+    expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to download an offered prerelease while betas are off", async () => {
+    const updater = await loadUpdater();
+    updater.setBetaUpdatesEnabled(true);
+    updater.initialize(fakeWindow);
+    emit("update-available", { version: "2.4.0-beta.1" });
+    expect(updater.getUpdateState().status).toBe("available");
+
+    updater.setBetaUpdatesEnabled(false);
+    const result = await updater.downloadUpdate();
+
+    expect(result.ok).toBe(false);
+    expect(state.updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(updater.getUpdateState().status).toBe("not-available");
+    expect(updater.getUpdateState().version).toBeNull();
+  });
+
+  it("still downloads a stable update while betas are off", async () => {
+    const updater = await loadUpdater();
+    updater.initialize(fakeWindow);
+    emit("update-available", { version: "2.4.0" });
+
+    const result = await updater.downloadUpdate();
+
+    expect(result.ok).toBe(true);
+    expect(state.updater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
 });

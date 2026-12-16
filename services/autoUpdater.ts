@@ -28,6 +28,10 @@ let startupCheckTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicCheckTimer: ReturnType<typeof setInterval> | null = null;
 // Opt-in: offer GitHub prereleases (beta builds) as well as stable releases.
 let betaUpdatesEnabled = false;
+// Bumped when the beta preference changes; a check that started under an older
+// value must not publish its result.
+let preferenceGeneration = 0;
+let activeCheckGeneration = 0;
 
 interface UpdateState {
   status: string;
@@ -91,6 +95,19 @@ function normalizeReleaseNotes(notes: UpdateInfo["releaseNotes"]): string | null
     .filter(Boolean)
     .join("\n\n");
   return combined.length ? combined : null;
+}
+
+// A semver prerelease part ("2.3.0-beta.1"); build metadata ("+x") is ignored.
+function isPrereleaseVersion(version: string | null | undefined): boolean {
+  return !!version && version.split("+")[0].includes("-");
+}
+
+function isDownloadBusy(): boolean {
+  return updateState.status === "downloading" || updateState.status === "downloaded";
+}
+
+function isStaleCheckResult(): boolean {
+  return checkPromise !== null && activeCheckGeneration !== preferenceGeneration;
 }
 
 function toInfoPatch(info: UpdateInfo): Partial<UpdateState> {
@@ -246,6 +263,10 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
   });
 
   autoUpdater.on("update-available", (info: UpdateInfo) => {
+    if (isStaleCheckResult()) {
+      log.info("Discarding update result from a check started before a beta setting change");
+      return;
+    }
     log.info("Update available:", info?.version);
     setUpdateState("available", {
       ...toInfoPatch(info),
@@ -254,6 +275,7 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
   });
 
   autoUpdater.on("update-not-available", (info: UpdateInfo) => {
+    if (isStaleCheckResult()) return;
     log.info("No updates available");
     setUpdateState("not-available", {
       ...toInfoPatch(info),
@@ -294,12 +316,15 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
 export function setBetaUpdatesEnabled(enabled: boolean): void {
   const changed = enabled !== betaUpdatesEnabled;
   betaUpdatesEnabled = enabled;
+  if (changed) preferenceGeneration += 1;
   if (!changed || !initialized || !shouldEnableAutoUpdater()) return;
 
   autoUpdater.allowPrerelease = enabled;
   log.info(`Beta updates ${enabled ? "enabled" : "disabled"}`);
   // Don't interrupt an in-flight download or a ready-to-install update.
   if (updateState.status === "downloading" || updateState.status === "downloaded") return;
+  // A pending check is reused (here and in electron-updater); its result is
+  // discarded as stale and a fresh check runs once it settles.
   void checkForUpdates("settings");
 }
 
@@ -343,6 +368,8 @@ export async function checkForUpdates(
     return checkPromise;
   }
 
+  const generation = preferenceGeneration;
+  activeCheckGeneration = generation;
   checkPromise = (async () => {
     try {
       await autoUpdater.checkForUpdates();
@@ -353,6 +380,9 @@ export async function checkForUpdates(
       return { ok: false, source, message, state: updateState };
     } finally {
       checkPromise = null;
+      if (generation !== preferenceGeneration && !isDownloadBusy()) {
+        void checkForUpdates("settings");
+      }
     }
   })();
 
@@ -379,6 +409,19 @@ export async function downloadUpdate(): Promise<{
   }
   if (updateState.status !== "available") {
     return { ok: false, message: "No update available to download.", state: updateState };
+  }
+  if (!betaUpdatesEnabled && isPrereleaseVersion(updateState.version)) {
+    const message = "Beta updates are off; that beta is no longer offered.";
+    log.info(`Refusing prerelease download ${updateState.version} while beta updates are off`);
+    setUpdateState("not-available", {
+      version: null,
+      releaseName: null,
+      releaseDate: null,
+      releaseNotes: null,
+      message,
+    });
+    void checkForUpdates("settings");
+    return { ok: false, message, state: updateState };
   }
 
   try {
