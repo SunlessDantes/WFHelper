@@ -130,6 +130,15 @@ export function formToDraft(form: TimerForm): CustomTimerDraft | null {
   };
 }
 
+/** The saved copy the editor was opened from, as plain data for the save call.
+ *  The editor's state is a reactive proxy, which cannot cross the IPC bridge
+ *  (structured clone rejects a proxy), so the fields are copied one by one. */
+export function formBase(form: TimerForm): CustomTimerBase | undefined {
+  const source = form.source;
+  if (!source) return undefined;
+  return { name: source.name, notes: source.notes, schedule: { ...source.schedule } };
+}
+
 /** The open editor, kept outside the component: moving the section across a
  *  layout breakpoint remounts it, and an edit half typed must survive that.
  *  Module scope is one per renderer window, which is the lifetime wanted. */

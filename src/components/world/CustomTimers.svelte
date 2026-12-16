@@ -9,6 +9,7 @@
   import {
     emptyTimerForm,
     formSchedule,
+    formBase,
     formToDraft,
     nextRingLabel,
     onWindowRegainsFocus,
@@ -157,7 +158,7 @@
     if (!form) return;
     const draft = formToDraft(form);
     if (!draft) return;
-    const base = form.source ?? undefined;
+    const base = formBase(form);
     if (await run(() => invoke("saveCustomTimer", draft, base))) form = null;
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   emptyTimerForm,
+  formBase,
   formSchedule,
   formToDraft,
   onWindowRegainsFocus,
@@ -323,5 +324,40 @@ describe("the open editor outside the component", () => {
     rememberOpenTimerForm({ ...emptyTimerForm(NOW), name: "Dinner" });
     rememberOpenTimerForm(null);
     expect(recallOpenTimerForm()).toBeNull();
+  });
+});
+
+describe("save payload for the IPC bridge", () => {
+  const timer = {
+    id: "t1",
+    name: "Forma",
+    notes: "",
+    enabled: true,
+    schedule: { kind: "interval" as const, hours: 23, anchorMs: NOW },
+  };
+
+  it("has no base for a new timer", () => {
+    expect(formBase(emptyTimerForm(NOW))).toBeUndefined();
+  });
+
+  it("copies the saved timer into plain data that structured clone accepts", () => {
+    const form = timerToForm(timer, NOW);
+    // A reactive state proxy cannot be structured-cloned, which is what the IPC bridge does.
+    const proxied = {
+      ...form,
+      source: new Proxy(form.source!, {}) as typeof form.source,
+    };
+    if (proxied.source) {
+      proxied.source = new Proxy(
+        { ...proxied.source, schedule: new Proxy(proxied.source.schedule, {}) },
+        {},
+      );
+    }
+    expect(() => structuredClone(proxied.source)).toThrow();
+    const base = formBase(proxied);
+    expect(base).toEqual({ name: "Forma", notes: "", schedule: timer.schedule });
+    expect(() => structuredClone(base)).not.toThrow();
+    expect(base).not.toBe(proxied.source);
+    expect(base?.schedule).not.toBe(proxied.source?.schedule);
   });
 });
