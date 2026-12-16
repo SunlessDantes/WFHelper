@@ -29,6 +29,7 @@ export const NOTIFICATION_SOURCES = [
   "marketAlerts",
   "test",
   "inventorySelections",
+  "customTimers",
 ] as const;
 
 export type NotificationSource = (typeof NOTIFICATION_SOURCES)[number];
@@ -41,6 +42,7 @@ export const ROUTABLE_NOTIFICATION_SOURCES = [
   "tradeToast",
   "marketAlerts",
   "inventorySelections",
+  "customTimers",
 ] as const;
 
 export const WEBHOOK_CHANNELS = ["discord", "generic"] as const;
@@ -61,6 +63,7 @@ export const DEFAULT_SOURCE_CHANNELS: Readonly<Record<NotificationSource, Source
   marketAlerts: { native: true, webhook: false },
   test: { native: false, webhook: true },
   inventorySelections: { native: true, webhook: false },
+  customTimers: { native: true, webhook: false },
 };
 
 export interface WebhookStatus {

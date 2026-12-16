@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import {
+  emptyTimerForm,
+  formSchedule,
+  formToDraft,
+  presetForm,
+  scheduleSummary,
+  timerToForm,
+  toLocalInput,
+  weekdayOptions,
+} from "../../../../src/lib/world/customTimers.js";
+import type { Translator } from "../../../../src/lib/i18n.js";
+
+const t: Translator = (key, params) =>
+  params ? `${key}(${Object.values(params).join(",")})` : key;
+const NOW = new Date(2026, 11, 15, 13, 47, 30).getTime();
+
+describe("custom timer form", () => {
+  it("starts as every day at midnight local time", () => {
+    const form = emptyTimerForm(NOW);
+    expect(formSchedule(form)).toEqual({ kind: "daily", minutes: 0, utc: false });
+    expect(form.start).toBe("2026-12-15T00:00");
+    expect(formToDraft(form)).toBeNull(); // no name yet
+  });
+
+  it("builds each kind of schedule from the fields", () => {
+    const base = { ...emptyTimerForm(NOW), name: "  Yonta  ", notes: " plumes " };
+    expect(formToDraft({ ...base, repeat: "interval", hours: "8" })).toEqual({
+      name: "Yonta",
+      notes: "plumes",
+      enabled: true,
+      schedule: { kind: "interval", hours: 8, anchorMs: new Date(2026, 11, 15).getTime() },
+    });
+    expect(formSchedule({ ...base, repeat: "daily", time: "18:30", utc: true })).toEqual({
+      kind: "daily",
+      minutes: 18 * 60 + 30,
+      utc: true,
+    });
+    expect(formSchedule({ ...base, repeat: "weekly", weekday: "0", time: "07:05" })).toEqual({
+      kind: "weekly",
+      weekday: 0,
+      minutes: 425,
+      utc: false,
+    });
+  });
+
+  it("waits on incomplete fields", () => {
+    const base = emptyTimerForm(NOW);
+    expect(formSchedule({ ...base, repeat: "interval", hours: "" })).toBeNull();
+    expect(formSchedule({ ...base, repeat: "interval", hours: "200" })).toBeNull();
+    expect(formSchedule({ ...base, repeat: "interval", hours: "2.5" })).toBeNull();
+    expect(formSchedule({ ...base, repeat: "interval", start: "" })).toBeNull();
+    expect(formSchedule({ ...base, repeat: "daily", time: "" })).toBeNull();
+    expect(formSchedule({ ...base, repeat: "daily", time: "25:00" })).toBeNull();
+  });
+
+  it("round-trips a saved timer through the editor", () => {
+    const saved = {
+      id: "abcd1234",
+      name: "Weekly",
+      notes: "",
+      enabled: false,
+      schedule: { kind: "weekly" as const, weekday: 1, minutes: 0, utc: true },
+    };
+    expect(formToDraft(timerToForm(saved, NOW))).toEqual(saved);
+    const interval = {
+      ...saved,
+      schedule: {
+        kind: "interval" as const,
+        hours: 6,
+        anchorMs: new Date(2026, 0, 1, 2).getTime(),
+      },
+    };
+    expect(formToDraft(timerToForm(interval, NOW))).toEqual(interval);
+  });
+
+  it("fills presets: game resets in UTC, a Forma a day from now", () => {
+    expect(formSchedule(presetForm("dailyReset", NOW, t))).toEqual({
+      kind: "daily",
+      minutes: 0,
+      utc: true,
+    });
+    expect(formSchedule(presetForm("weeklyReset", NOW, t))).toEqual({
+      kind: "weekly",
+      weekday: 1,
+      minutes: 0,
+      utc: true,
+    });
+    const forma = presetForm("forma", NOW, t);
+    expect(forma.name).toBe("stats.resource.forma");
+    expect(formSchedule(forma)).toEqual({
+      kind: "interval",
+      hours: 24,
+      anchorMs: new Date(2026, 11, 16, 13, 47).getTime(),
+    });
+  });
+
+  it("writes datetime-local values in local time", () => {
+    expect(toLocalInput(new Date(2026, 0, 2, 3, 4).getTime())).toBe("2026-01-02T03:04");
+  });
+});
+
+describe("custom timer summaries", () => {
+  it("says when each kind rings", () => {
+    expect(scheduleSummary({ kind: "daily", minutes: 0, utc: true }, t, "en-GB")).toBe(
+      "customTimers.summaryDailyUtc(00:00)",
+    );
+    expect(scheduleSummary({ kind: "daily", minutes: 0, utc: true }, t, "en-US")).toBe(
+      "customTimers.summaryDailyUtc(12:00 AM)",
+    );
+    expect(scheduleSummary({ kind: "daily", minutes: 615, utc: false }, t, "en-GB")).toBe(
+      "customTimers.summaryDaily(10:15)",
+    );
+    expect(scheduleSummary({ kind: "weekly", weekday: 1, minutes: 0, utc: true }, t, "en-GB")).toBe(
+      "customTimers.summaryWeeklyUtc(Monday,00:00)",
+    );
+    expect(
+      scheduleSummary(
+        { kind: "interval", hours: 8, anchorMs: new Date(2026, 0, 1, 2).getTime() },
+        t,
+        "en-GB",
+      ),
+    ).toBe("customTimers.summaryInterval(8,02:00)");
+  });
+
+  it("lists weekdays Monday first", () => {
+    const days = weekdayOptions("en");
+    expect(days.map((d) => d.value)).toEqual(["1", "2", "3", "4", "5", "6", "0"]);
+    expect(days[0].label).toBe("Monday");
+    expect(days[6].label).toBe("Sunday");
+  });
+});

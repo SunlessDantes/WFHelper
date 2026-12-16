@@ -146,6 +146,7 @@ import { setOcrDebugDumpsEnabled } from "./services/rewardScanDebug";
 import * as arbiIpc from "./ipc/arbiIpc";
 import * as profitTakerIpc from "./ipc/profitTakerIpc";
 import * as arbiScheduleIpc from "./ipc/arbiScheduleIpc";
+import * as customTimersIpc from "./ipc/customTimersIpc";
 import * as tradeTracker from "./services/tradeTracker";
 import * as apiHelperRunner from "./services/apiHelperRunner";
 import * as inventorySync from "./services/inventorySync";
@@ -546,6 +547,7 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
   arbiIpc.register();
   profitTakerIpc.register();
   arbiScheduleIpc.register();
+  customTimersIpc.register();
   notificationLogIpc.register();
   notificationChannelsIpc.register();
   marketAlertsIpc.register();
@@ -972,6 +974,7 @@ app.on("before-quit", (event) => {
   overlayIpc.unregisterOverlayHotkey();
   overlayIpc.disposeOverlayHotkeys();
   arbiScheduleIpc.shutdown();
+  customTimersIpc.shutdown();
   disposeLinuxStreamCapture();
   // Both native paths must finish before Node teardown. DBWIN already
   // bounds its own worker wait at two seconds.

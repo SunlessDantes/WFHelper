@@ -342,6 +342,23 @@ export interface PreloadAPI {
   setArbiScheduleLead: (
     minutes: IpcInvokeMap["setArbiScheduleLead"]["args"][0],
   ) => Promise<IpcInvokeMap["setArbiScheduleLead"]["return"]>;
+  getCustomTimers: () => Promise<IpcInvokeMap["getCustomTimers"]["return"]>;
+  saveCustomTimer: (
+    draft: IpcInvokeMap["saveCustomTimer"]["args"][0],
+  ) => Promise<IpcInvokeMap["saveCustomTimer"]["return"]>;
+  setCustomTimerEnabled: (
+    id: IpcInvokeMap["setCustomTimerEnabled"]["args"][0],
+    enabled: IpcInvokeMap["setCustomTimerEnabled"]["args"][1],
+  ) => Promise<IpcInvokeMap["setCustomTimerEnabled"]["return"]>;
+  deleteCustomTimer: (
+    id: IpcInvokeMap["deleteCustomTimer"]["args"][0],
+  ) => Promise<IpcInvokeMap["deleteCustomTimer"]["return"]>;
+  testCustomTimer: (
+    id: IpcInvokeMap["testCustomTimer"]["args"][0],
+  ) => Promise<IpcInvokeMap["testCustomTimer"]["return"]>;
+  onCustomTimersUpdated: (
+    callback: (timers: IpcEventMap["custom-timers-updated"]) => void,
+  ) => () => void;
 
   ledgerQuery: (
     query: IpcInvokeMap["ledgerQuery"]["args"][0],

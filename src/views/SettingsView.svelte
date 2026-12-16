@@ -462,6 +462,7 @@
     tradeToast: "settings.channelSourceTrade",
     marketAlerts: "settings.channelSourceMarketAlerts",
     inventorySelections: "settings.channelSourceInventorySelections",
+    customTimers: "settings.channelSourceCustomTimers",
   };
 
   const SOURCE_ROWS = ROUTABLE_NOTIFICATION_SOURCES.map((source) => ({

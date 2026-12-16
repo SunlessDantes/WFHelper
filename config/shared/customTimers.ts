@@ -1,0 +1,183 @@
+/**
+ * Player-made timers: a name, a schedule and optional notes. Main rings each
+ * enabled timer when its schedule comes round; the World view lists them with a
+ * countdown. The schedule maths lives here so both sides agree on "next".
+ */
+
+/** Every N hours, counted from a fixed starting moment. */
+interface IntervalSchedule {
+  kind: "interval";
+  hours: number;
+  /** Epoch ms of one ring; every other ring is a whole number of periods away. */
+  anchorMs: number;
+}
+
+/** Once a day at a wall-clock time, in the player's own time zone or in UTC. */
+interface DailySchedule {
+  kind: "daily";
+  /** Minutes after midnight, 0-1439. */
+  minutes: number;
+  utc: boolean;
+}
+
+/** Once a week on a weekday (0 = Sunday) at a wall-clock time. */
+interface WeeklySchedule {
+  kind: "weekly";
+  weekday: number;
+  minutes: number;
+  utc: boolean;
+}
+
+export type TimerSchedule = IntervalSchedule | DailySchedule | WeeklySchedule;
+
+export interface CustomTimer {
+  id: string;
+  name: string;
+  notes: string;
+  enabled: boolean;
+  schedule: TimerSchedule;
+}
+
+/** What the renderer sends to create (no id) or replace (with id) a timer. */
+export interface CustomTimerDraft {
+  id?: string;
+  name: string;
+  notes: string;
+  enabled: boolean;
+  schedule: TimerSchedule;
+}
+
+export const MAX_CUSTOM_TIMERS = 50;
+export const MAX_TIMER_NAME_LENGTH = 60;
+export const MAX_TIMER_NOTES_LENGTH = 300;
+const MIN_INTERVAL_HOURS = 1;
+const MAX_INTERVAL_HOURS = 168;
+
+const HOUR_MS = 60 * 60_000;
+const DAY_MINUTES = 24 * 60;
+const ID_PATTERN = /^[a-z0-9]{4,24}$/;
+
+function wholeIn(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  return value >= min && value <= max ? value : null;
+}
+
+/** A schedule from disk or IPC, or null when it cannot be rung reliably. */
+export function normaliseSchedule(value: unknown): TimerSchedule | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.kind === "interval") {
+    const hours = wholeIn(raw.hours, MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS);
+    const anchorMs = raw.anchorMs;
+    if (hours === null || typeof anchorMs !== "number" || !Number.isFinite(anchorMs)) return null;
+    return { kind: "interval", hours, anchorMs: Math.trunc(anchorMs) };
+  }
+  if (raw.kind === "daily" || raw.kind === "weekly") {
+    const minutes = wholeIn(raw.minutes, 0, DAY_MINUTES - 1);
+    if (minutes === null || typeof raw.utc !== "boolean") return null;
+    if (raw.kind === "daily") return { kind: "daily", minutes, utc: raw.utc };
+    const weekday = wholeIn(raw.weekday, 0, 6);
+    if (weekday === null) return null;
+    return { kind: "weekly", weekday, minutes, utc: raw.utc };
+  }
+  return null;
+}
+
+function cleanText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/** A draft from IPC or disk; null when it has no name or no schedule that parses.
+ *  The id is kept only when well formed, so a new timer comes back with none. */
+export function parseTimerDraft(
+  value: unknown,
+): (Omit<CustomTimer, "id"> & { id: string | null }) | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const schedule = normaliseSchedule(raw.schedule);
+  const name = cleanText(raw.name, MAX_TIMER_NAME_LENGTH);
+  if (!schedule || !name) return null;
+  return {
+    id: typeof raw.id === "string" && ID_PATTERN.test(raw.id) ? raw.id : null,
+    name,
+    notes: cleanText(raw.notes, MAX_TIMER_NOTES_LENGTH),
+    enabled: raw.enabled !== false,
+    schedule,
+  };
+}
+
+/** Saved timers are user data from disk: keep the well-formed ones, one per id. */
+export function normaliseCustomTimers(value: unknown): CustomTimer[] {
+  if (!Array.isArray(value)) return [];
+  const out: CustomTimer[] = [];
+  const ids = new Set<string>();
+  for (const raw of value) {
+    if (out.length >= MAX_CUSTOM_TIMERS) break;
+    const draft = parseTimerDraft(raw);
+    if (!draft?.id || ids.has(draft.id)) continue;
+    ids.add(draft.id);
+    out.push({ ...draft, id: draft.id });
+  }
+  return out;
+}
+
+/** Midnight of the day holding `ms`, in UTC or local time, plus `days` days and `minutes`. */
+function wallClock(ms: number, utc: boolean, days: number, minutes: number): number {
+  const d = new Date(ms);
+  if (utc) {
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days, 0, minutes);
+  }
+  // Built from calendar fields, so a daylight-saving change keeps the wall-clock time.
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 0, minutes).getTime();
+}
+
+/** The first ring strictly after `afterMs`. */
+export function nextTimerFireMs(schedule: TimerSchedule, afterMs: number): number {
+  if (schedule.kind === "interval") {
+    const period = schedule.hours * HOUR_MS;
+    if (afterMs < schedule.anchorMs) return schedule.anchorMs;
+    const elapsed = Math.floor((afterMs - schedule.anchorMs) / period) + 1;
+    return schedule.anchorMs + elapsed * period;
+  }
+  const weekdayNow = schedule.utc ? new Date(afterMs).getUTCDay() : new Date(afterMs).getDay();
+  const step = schedule.kind === "daily" ? 1 : 7;
+  let days = schedule.kind === "daily" ? 0 : (schedule.weekday - weekdayNow + 7) % 7;
+  let at = wallClock(afterMs, schedule.utc, days, schedule.minutes);
+  while (at <= afterMs) {
+    days += step;
+    at = wallClock(afterMs, schedule.utc, days, schedule.minutes);
+  }
+  return at;
+}
+
+/**
+ * Enabled timers with a ring in (sinceMs, nowMs]. A timer whose rings were all
+ * missed (the PC slept through several) is listed once, with its latest ring,
+ * so waking up never floods the player.
+ */
+export function dueCustomTimers(
+  timers: readonly CustomTimer[],
+  sinceMs: number,
+  nowMs: number,
+): Array<{ timer: CustomTimer; firedAtMs: number }> {
+  const due: Array<{ timer: CustomTimer; firedAtMs: number }> = [];
+  if (!(nowMs > sinceMs)) return due;
+  for (const timer of timers) {
+    if (!timer.enabled) continue;
+    let firedAtMs = nextTimerFireMs(timer.schedule, sinceMs);
+    if (firedAtMs > nowMs) continue;
+    // Walk to the last ring before now; capped so a bad anchor cannot spin.
+    for (let i = 0; i < 1000; i += 1) {
+      const next = nextTimerFireMs(timer.schedule, firedAtMs);
+      if (next > nowMs) break;
+      firedAtMs = next;
+    }
+    due.push({ timer, firedAtMs });
+  }
+  return due;
+}
+
+/** The notification body: the player's notes, or a plain line when there are none. */
+export function customTimerBody(timer: Pick<CustomTimer, "notes">): string {
+  return timer.notes || "Your timer is up.";
+}
