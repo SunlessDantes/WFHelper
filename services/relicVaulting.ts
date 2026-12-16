@@ -1,16 +1,28 @@
 import type { WfcdItem } from "./bundledGameData";
 
 type RelicVaultFields = Pick<WfcdItem, "vaulted" | "drops"> & { dropCount?: number };
+type RelicEligibilityFields = RelicVaultFields & Pick<WfcdItem, "name">;
+
+const QUALITIES = new Set(["Intact", "Exceptional", "Flawless", "Radiant"]);
+export const TIERS = new Set(["Lith", "Meso", "Neo", "Axi", "Requiem", "Vanguard"]);
+
+// A refinement row reads "<Tier> <code> <Quality>", e.g. "Lith A1 Intact". Rows such as
+// "Requiem Eterna Relic" are relic-shaped but are not refinements of a droppable relic.
+export function isRelicRefinementName(name: string | undefined): boolean {
+  const parts = (name || "").split(" ");
+  if (parts.length < 3) return false;
+  return QUALITIES.has(parts[parts.length - 1]) && TIERS.has(parts[0]);
+}
 
 function dropCountOf(relic: RelicVaultFields): number {
   return relic.dropCount ?? relic.drops?.length ?? 0;
 }
 
-// True when the source lists drops for at least one relic. A release that lost every drop list
-// must not read as "every relic is vaulted".
-export function hasRelicDropData(relics: Iterable<RelicVaultFields>): boolean {
+// True when the source lists drops for at least one relic refinement. A release that lost every
+// drop list must not read as "every relic is vaulted", even if a non-refinement row keeps drops.
+export function hasRelicDropData(relics: Iterable<RelicEligibilityFields>): boolean {
   for (const relic of relics) {
-    if (dropCountOf(relic) > 0) return true;
+    if (isRelicRefinementName(relic.name) && dropCountOf(relic) > 0) return true;
   }
   return false;
 }

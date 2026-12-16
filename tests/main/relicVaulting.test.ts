@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { hasRelicDropData, isRelicVaulted } from "../../services/relicVaulting";
+import {
+  hasRelicDropData,
+  isRelicRefinementName,
+  isRelicVaulted,
+} from "../../services/relicVaulting";
 
 const drop = [{ location: "Void/Hepit", chance: 0.1 }] as never;
 
@@ -35,19 +39,57 @@ describe("isRelicVaulted", () => {
 });
 
 describe("hasRelicDropData", () => {
+  const refinement = (extra: object) => ({ name: "Lith A1 Intact", ...extra });
+
   it("is false for no relics and for relics that all drop nowhere", () => {
     expect(hasRelicDropData([])).toBe(false);
-    expect(hasRelicDropData([{ dropCount: 0 }, { drops: [] }, {}] as never)).toBe(false);
+    expect(
+      hasRelicDropData([
+        refinement({ dropCount: 0 }),
+        refinement({ drops: [] }),
+        refinement({}),
+      ] as never),
+    ).toBe(false);
   });
 
   it("is true once any relic drops", () => {
-    expect(hasRelicDropData([{ dropCount: 0 }, { drops: drop }] as never)).toBe(true);
+    expect(
+      hasRelicDropData([refinement({ dropCount: 0 }), refinement({ drops: drop })] as never),
+    ).toBe(true);
   });
 
   it("counts both dropCount and the drop list", () => {
-    expect(hasRelicDropData([{ dropCount: 2 }] as never)).toBe(true);
-    expect(hasRelicDropData([{ drops: drop }] as never)).toBe(true);
+    expect(hasRelicDropData([refinement({ dropCount: 2 })] as never)).toBe(true);
+    expect(hasRelicDropData([refinement({ drops: drop })] as never)).toBe(true);
     // dropCount wins over the bundled list, as in isRelicVaulted.
-    expect(hasRelicDropData([{ dropCount: 0, drops: drop }] as never)).toBe(false);
+    expect(hasRelicDropData([refinement({ dropCount: 0, drops: drop })] as never)).toBe(false);
+  });
+
+  it("ignores drops on rows that are not relic refinements", () => {
+    expect(
+      hasRelicDropData([
+        { name: "Requiem Eterna Relic", drops: drop },
+        { name: "Requiem Eterna Relic", dropCount: 2 },
+        { name: "Unknown A1 Intact", dropCount: 2 },
+        { drops: drop },
+        refinement({ dropCount: 0 }),
+      ] as never),
+    ).toBe(false);
+  });
+});
+
+describe("isRelicRefinementName", () => {
+  it("accepts tier, code and quality", () => {
+    expect(isRelicRefinementName("Lith A1 Intact")).toBe(true);
+    expect(isRelicRefinementName("Requiem I Radiant")).toBe(true);
+    expect(isRelicRefinementName("Vanguard Foo Bar Flawless")).toBe(true);
+  });
+
+  it("rejects non-refinement names", () => {
+    expect(isRelicRefinementName("Requiem Eterna Relic")).toBe(false);
+    expect(isRelicRefinementName("Lith Intact")).toBe(false);
+    expect(isRelicRefinementName("Void A1 Intact")).toBe(false);
+    expect(isRelicRefinementName("")).toBe(false);
+    expect(isRelicRefinementName(undefined)).toBe(false);
   });
 });
