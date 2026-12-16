@@ -3145,6 +3145,8 @@
   "customTimers.loadFailed": "Could not load your timers.",
   "customTimers.saveFailed": "Could not save the timer. Try again.",
   "customTimers.testFailed": "Could not send the test notification.",
+  "customTimers.testNotRouted": "Not sent: timer alerts are switched off in Settings > Notifications.",
+  "customTimers.testGameGated": "Not sent: desktop alerts only show while Warframe is running.",
   "customTimers.summaryInterval": "Every {hours} h from {time}",
   "customTimers.summaryDaily": "Every day at {time}",
   "customTimers.summaryDailyUtc": "Every day at {time} UTC",

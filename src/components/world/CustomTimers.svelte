@@ -11,8 +11,10 @@
     formSchedule,
     formToDraft,
     nextRingLabel,
+    onWindowRegainsFocus,
     presetForm,
     scheduleSummary,
+    testNotSentKey,
     timerToForm,
     weekdayOptions,
     type TimerForm,
@@ -63,6 +65,16 @@
     }),
   );
 
+  /** Settings can change routing in another window, so this is read again on return;
+   *  a failed read keeps what was last known. */
+  async function refreshChannels(): Promise<void> {
+    try {
+      channels = await invoke("getNotificationChannels");
+    } catch {
+      /* keep the previous routing */
+    }
+  }
+
   onMount(() => {
     void (async () => {
       try {
@@ -72,15 +84,16 @@
       } finally {
         loaded = true;
       }
-      try {
-        channels = await invoke("getNotificationChannels");
-      } catch {
-        channels = null;
-      }
+      await refreshChannels();
     })();
-    return on("custom-timers-updated", (next) => {
+    const stopFocus = onWindowRegainsFocus(() => void refreshChannels());
+    const stopUpdates = on("custom-timers-updated", (next) => {
       timers = next;
     });
+    return () => {
+      stopFocus();
+      stopUpdates();
+    };
   });
 
   async function run(task: () => Promise<CustomTimer[] | null>): Promise<boolean> {
@@ -129,12 +142,17 @@
 
   async function test(timer: CustomTimer): Promise<void> {
     try {
-      if (await invoke("testCustomTimer", timer.id)) {
-        testedId = timer.id;
-        setTimeout(() => {
-          if (testedId === timer.id) testedId = null;
-        }, 2500);
+      const result = await invoke("testCustomTimer", timer.id);
+      const notSent = testNotSentKey(result);
+      if (notSent) {
+        error = $tr(notSent);
+        return;
       }
+      error = "";
+      testedId = timer.id;
+      setTimeout(() => {
+        if (testedId === timer.id) testedId = null;
+      }, 2500);
     } catch {
       error = $tr("customTimers.testFailed");
     }

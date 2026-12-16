@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   emptyTimerForm,
   formSchedule,
   formToDraft,
+  onWindowRegainsFocus,
   presetForm,
   scheduleSummary,
+  testNotSentKey,
   timerToForm,
   toLocalInput,
   weekdayOptions,
@@ -74,7 +76,7 @@ describe("custom timer form", () => {
     expect(formToDraft(timerToForm(interval, NOW))).toEqual(interval);
   });
 
-  it("fills presets: game resets in UTC, a Forma a day from now", () => {
+  it("fills presets: game resets in UTC, a Forma 23 hours from now", () => {
     expect(formSchedule(presetForm("dailyReset", NOW, t))).toEqual({
       kind: "daily",
       minutes: 0,
@@ -90,8 +92,8 @@ describe("custom timer form", () => {
     expect(forma.name).toBe("stats.resource.forma");
     expect(formSchedule(forma)).toEqual({
       kind: "interval",
-      hours: 24,
-      anchorMs: new Date(2026, 11, 16, 13, 47).getTime(),
+      hours: 23,
+      anchorMs: new Date(2026, 11, 16, 12, 47).getTime(),
     });
   });
 
@@ -128,5 +130,62 @@ describe("custom timer summaries", () => {
     expect(days.map((d) => d.value)).toEqual(["1", "2", "3", "4", "5", "6", "0"]);
     expect(days[0].label).toBe("Monday");
     expect(days[6].label).toBe("Sunday");
+  });
+});
+
+describe("test notification result", () => {
+  it("shows a line for every outcome except a sent one", () => {
+    expect(testNotSentKey("sent")).toBeNull();
+    expect(testNotSentKey("gameGated")).toBe("customTimers.testGameGated");
+    expect(testNotSentKey("notRouted")).toBe("customTimers.testNotRouted");
+    expect(testNotSentKey("missing")).toBe("customTimers.testFailed");
+  });
+});
+
+describe("onWindowRegainsFocus", () => {
+  function fakeTarget() {
+    const listeners = new Map<string, Set<() => void>>();
+    return {
+      listeners,
+      visibilityState: "hidden",
+      addEventListener: (type: string, listener: () => void) => {
+        listeners.set(type, (listeners.get(type) ?? new Set()).add(listener));
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        listeners.get(type)?.delete(listener);
+      },
+      fire: (type: string) => listeners.get(type)?.forEach((listener) => listener()),
+    };
+  }
+
+  it("refreshes on focus and when the window becomes visible, not when it hides", () => {
+    const win = fakeTarget();
+    const doc = fakeTarget();
+    const refresh = vi.fn();
+    onWindowRegainsFocus(refresh, win, doc);
+
+    win.fire("focus");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "hidden";
+    doc.fire("visibilitychange");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "visible";
+    doc.fire("visibilitychange");
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops listening once cleaned up", () => {
+    const win = fakeTarget();
+    const doc = fakeTarget();
+    const refresh = vi.fn();
+    const stop = onWindowRegainsFocus(refresh, win, doc);
+    stop();
+
+    win.fire("focus");
+    doc.visibilityState = "visible";
+    doc.fire("visibilitychange");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(win.listeners.get("focus")?.size).toBe(0);
+    expect(doc.listeners.get("visibilitychange")?.size).toBe(0);
   });
 });

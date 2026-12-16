@@ -3125,6 +3125,8 @@
   "customTimers.loadFailed": "Deine Timer konnten nicht geladen werden.",
   "customTimers.saveFailed": "Der Timer konnte nicht gespeichert werden. Versuch es erneut.",
   "customTimers.testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden.",
+  "customTimers.testNotRouted": "Nicht gesendet: Timer-Benachrichtigungen sind unter Einstellungen > Benachrichtigungen ausgeschaltet.",
+  "customTimers.testGameGated": "Nicht gesendet: Desktop-Benachrichtigungen erscheinen nur, solange Warframe läuft.",
   "customTimers.summaryInterval": "Alle {hours} h ab {time}",
   "customTimers.summaryDaily": "Jeden Tag um {time}",
   "customTimers.summaryDailyUtc": "Jeden Tag um {time} UTC",

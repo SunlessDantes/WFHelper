@@ -3124,6 +3124,8 @@
   "customTimers.loadFailed": "无法加载你的计时器。",
   "customTimers.saveFailed": "无法保存计时器,请重试。",
   "customTimers.testFailed": "无法发送测试通知。",
+  "customTimers.testNotRouted": "未发送:计时器提醒已在 设置 > 通知 中关闭。",
+  "customTimers.testGameGated": "未发送:桌面提醒仅在 Warframe 运行时显示。",
   "customTimers.summaryInterval": "从 {time} 起每 {hours} 小时",
   "customTimers.summaryDaily": "每天 {time}",
   "customTimers.summaryDailyUtc": "每天 {time} UTC",

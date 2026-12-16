@@ -1,7 +1,7 @@
 import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import { broadcastToRenderers } from "./popoutIpc";
 import * as customTimers from "../services/customTimers";
-import { dispatch } from "../services/notificationChannels";
+import { dispatch, dispatchReach } from "../services/notificationChannels";
 import { sendDesktopNotificationRaw } from "./worldStateIpc";
 import {
   CUSTOM_TIMERS_DELETE,
@@ -15,10 +15,12 @@ import {
 export function register(): void {
   customTimers.initCustomTimers({
     // The player made the timer, so it has its own route and no World switch.
+    // The text is theirs too, so the log line keeps it out.
     notify: (title, body) =>
       dispatch({ source: "customTimers", title, body }, () => {
-        sendDesktopNotificationRaw(title, body, "world");
+        sendDesktopNotificationRaw(title, body, "world", { withholdText: true });
       }),
+    reach: () => dispatchReach("customTimers"),
     broadcast: (timers) => broadcastToRenderers(CUSTOM_TIMERS_UPDATED, timers),
   });
 

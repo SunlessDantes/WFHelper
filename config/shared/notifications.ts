@@ -45,6 +45,11 @@ export const ROUTABLE_NOTIFICATION_SOURCES = [
   "customTimers",
 ] as const;
 
+/** Whether a dispatch for a source would reach anyone right now: "gameGated"
+ *  when only the "while Warframe is running" gate stops the desktop toast,
+ *  "notRouted" when the routing sends it nowhere. */
+export type DispatchReach = "delivers" | "gameGated" | "notRouted";
+
 export const WEBHOOK_CHANNELS = ["discord", "generic"] as const;
 
 export type WebhookChannel = (typeof WEBHOOK_CHANNELS)[number];

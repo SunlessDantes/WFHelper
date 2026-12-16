@@ -2984,6 +2984,8 @@
   "customTimers.loadFailed": "No se pudieron cargar tus temporizadores.",
   "customTimers.saveFailed": "No se pudo guardar el temporizador. Inténtalo de nuevo.",
   "customTimers.testFailed": "No se pudo enviar la notificación de prueba.",
+  "customTimers.testNotRouted": "No enviada: las alertas de temporizadores están desactivadas en Ajustes > Notificaciones.",
+  "customTimers.testGameGated": "No enviada: las alertas de escritorio solo aparecen mientras Warframe está en ejecución.",
   "customTimers.summaryInterval": "Cada {hours} h desde las {time}",
   "customTimers.summaryDaily": "Cada día a las {time}",
   "customTimers.summaryDailyUtc": "Cada día a las {time} UTC",

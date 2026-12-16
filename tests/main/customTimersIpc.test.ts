@@ -3,15 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 interface TimerDeps {
   notify: (title: string, body: string) => void;
   broadcast: (timers: unknown[]) => void;
+  reach: () => string;
 }
 
 const h = vi.hoisted(() => ({
   deps: null as TimerDeps | null,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
-  nativeSends: [] as Array<{ title: string; body: string; kind: string }>,
+  nativeSends: [] as Array<{ title: string; body: string; kind: string; options?: unknown }>,
   dispatched: [] as Array<{ source: string; title: string; body: string }>,
   broadcasts: [] as Array<{ channel: string; payload: unknown }>,
   nativeRoute: true,
+  reachFor: [] as string[],
+  testResult: "sent",
 }));
 
 vi.mock("../../services/logger", () => ({
@@ -32,8 +35,8 @@ vi.mock("../../ipc/popoutIpc", () => ({
 }));
 
 vi.mock("../../ipc/worldStateIpc", () => ({
-  sendDesktopNotificationRaw: (title: string, body: string, kind: string) => {
-    h.nativeSends.push({ title, body, kind });
+  sendDesktopNotificationRaw: (title: string, body: string, kind: string, options?: unknown) => {
+    h.nativeSends.push({ title, body, kind, options });
   },
 }));
 
@@ -46,7 +49,7 @@ vi.mock("../../services/customTimers", () => ({
   saveCustomTimer: (draft: unknown) => (draft ? [draft] : null),
   setCustomTimerEnabled: () => null,
   deleteCustomTimer: () => null,
-  testCustomTimer: () => true,
+  testCustomTimer: () => h.testResult,
 }));
 
 vi.mock("../../services/notificationChannels", () => ({
@@ -54,10 +57,18 @@ vi.mock("../../services/notificationChannels", () => ({
     h.dispatched.push(payload);
     if (h.nativeRoute) native?.();
   },
+  dispatchReach: (source: string) => {
+    h.reachFor.push(source);
+    return "gameGated";
+  },
 }));
 
 import { register } from "../../ipc/customTimersIpc";
-import { CUSTOM_TIMERS_SAVE, CUSTOM_TIMERS_UPDATED } from "../../config/shared/ipcChannels";
+import {
+  CUSTOM_TIMERS_SAVE,
+  CUSTOM_TIMERS_TEST,
+  CUSTOM_TIMERS_UPDATED,
+} from "../../config/shared/ipcChannels";
 
 describe("custom timers IPC", () => {
   beforeEach(() => {
@@ -67,6 +78,8 @@ describe("custom timers IPC", () => {
     h.dispatched.length = 0;
     h.broadcasts.length = 0;
     h.nativeRoute = true;
+    h.reachFor.length = 0;
+    h.testResult = "sent";
     register();
   });
 
@@ -75,7 +88,24 @@ describe("custom timers IPC", () => {
     expect(h.dispatched).toEqual([
       { source: "customTimers", title: "Loid Voca", body: "Spend it" },
     ]);
-    expect(h.nativeSends).toEqual([{ title: "Loid Voca", body: "Spend it", kind: "world" }]);
+    expect(h.nativeSends).toMatchObject([{ title: "Loid Voca", body: "Spend it", kind: "world" }]);
+  });
+
+  it("keeps the player's text out of the desktop notification log", () => {
+    h.deps!.notify("Loid Voca", "Spend it");
+    expect(h.nativeSends[0].options).toEqual({ withholdText: true });
+  });
+
+  it("asks the channel layer whether the customTimers route would deliver", () => {
+    expect(h.deps!.reach()).toBe("gameGated");
+    expect(h.reachFor).toEqual(["customTimers"]);
+  });
+
+  it("hands a test's outcome back to the renderer as it is", () => {
+    const test = h.handlers.get(CUSTOM_TIMERS_TEST)!;
+    expect(test({}, "abcd1234")).toBe("sent");
+    h.testResult = "notRouted";
+    expect(test({}, "abcd1234")).toBe("notRouted");
   });
 
   it("leaves the desktop toast to the route", () => {

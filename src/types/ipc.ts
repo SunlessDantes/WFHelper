@@ -84,7 +84,11 @@ import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.
 export type { HelperStatus } from "../../config/shared/apiHelperTypes.js";
 export type { InventorySource } from "../../config/shared/inventorySource.js";
 import type { BountyAlertChange } from "../../config/shared/bountyAlerts.js";
-import type { CustomTimer, CustomTimerDraft } from "../../config/shared/customTimers.js";
+import type {
+  CustomTimer,
+  CustomTimerDraft,
+  TestCustomTimerResult,
+} from "../../config/shared/customTimers.js";
 export type { BountyAlert } from "../../config/shared/bountyAlerts.js";
 export type {
   FissureAlert,
@@ -852,7 +856,7 @@ export interface IpcInvokeMap {
   };
   testCustomTimer: {
     args: [id: string];
-    return: boolean;
+    return: TestCustomTimerResult;
   };
   notifySelectionComplete: {
     args: [payload: { name: string; owned: number }];

@@ -1,5 +1,12 @@
-import type { CustomTimerDraft, TimerSchedule } from "../../../config/shared/customTimers.js";
-import type { Translator } from "../i18n.js";
+import type {
+  CustomTimerDraft,
+  TestCustomTimerResult,
+  TimerSchedule,
+} from "../../../config/shared/customTimers.js";
+import type { MessageKey, Translator } from "../i18n.js";
+
+/** A Forma takes 23 hours in the Foundry (the recipe's buildTime is 82800 s). */
+const FORMA_BUILD_HOURS = 23;
 
 type TimerRepeat = TimerSchedule["kind"];
 
@@ -126,14 +133,14 @@ export function presetForm(preset: TimerPreset, nowMs: number, t: Translator): T
       utc: true,
     };
   }
-  // A Forma takes 24 hours in the Foundry, counted from when it was started.
+  // Counted from when the Forma was started.
   return {
     ...blank,
     name: t("stats.resource.forma"),
     notes: t("customTimers.presetFormaNotes"),
     repeat: "interval",
-    hours: "24",
-    start: toLocalInput(Math.floor(nowMs / 60_000) * 60_000 + 24 * 60 * 60_000),
+    hours: String(FORMA_BUILD_HOURS),
+    start: toLocalInput(Math.floor(nowMs / 60_000) * 60_000 + FORMA_BUILD_HOURS * 60 * 60_000),
   };
 }
 
@@ -193,4 +200,37 @@ export function weekdayOptions(locale: string): Array<{ value: string; label: st
     value: String(day),
     label: weekdayName(day, locale),
   }));
+}
+
+/** The line to show when a test notification did not go out, or null once it was sent. */
+export function testNotSentKey(result: TestCustomTimerResult): MessageKey | null {
+  if (result === "sent") return null;
+  if (result === "gameGated") return "customTimers.testGameGated";
+  if (result === "notRouted") return "customTimers.testNotRouted";
+  return "customTimers.testFailed";
+}
+
+interface FocusSource {
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+}
+
+/** Calls `refresh` whenever the window regains focus or becomes visible again,
+ *  which is when a change made in another window (Settings) is worth re-reading.
+ *  Returns the cleanup. */
+export function onWindowRegainsFocus(
+  refresh: () => void,
+  win: FocusSource = window,
+  doc: FocusSource & { visibilityState: string } = document,
+): () => void {
+  const onFocus = (): void => refresh();
+  const onVisible = (): void => {
+    if (doc.visibilityState === "visible") refresh();
+  };
+  win.addEventListener("focus", onFocus);
+  doc.addEventListener("visibilitychange", onVisible);
+  return () => {
+    win.removeEventListener("focus", onFocus);
+    doc.removeEventListener("visibilitychange", onVisible);
+  };
 }

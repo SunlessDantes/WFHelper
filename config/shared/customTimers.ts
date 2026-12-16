@@ -47,11 +47,17 @@ export interface CustomTimerDraft {
   schedule: TimerSchedule;
 }
 
+/** How a test notification went: sent, held back by the player's routing or the
+ *  "only while Warframe is running" gate, or the timer no longer exists. */
+export type TestCustomTimerResult = "sent" | "notRouted" | "gameGated" | "missing";
+
 export const MAX_CUSTOM_TIMERS = 50;
 export const MAX_TIMER_NAME_LENGTH = 60;
 export const MAX_TIMER_NOTES_LENGTH = 300;
 const MIN_INTERVAL_HOURS = 1;
 const MAX_INTERVAL_HOURS = 168;
+/** The furthest moment a JS Date can hold; beyond it, formatting a ring throws. */
+const MAX_DATE_MS = 8.64e15;
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MINUTES = 24 * 60;
@@ -70,6 +76,7 @@ export function normaliseSchedule(value: unknown): TimerSchedule | null {
     const hours = wholeIn(raw.hours, MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS);
     const anchorMs = raw.anchorMs;
     if (hours === null || typeof anchorMs !== "number" || !Number.isFinite(anchorMs)) return null;
+    if (Math.abs(anchorMs) > MAX_DATE_MS) return null;
     return { kind: "interval", hours, anchorMs: Math.trunc(anchorMs) };
   }
   if (raw.kind === "daily" || raw.kind === "weekly") {
@@ -180,4 +187,44 @@ export function dueCustomTimers(
 /** The notification body: the player's notes, or a plain line when there are none. */
 export function customTimerBody(timer: Pick<CustomTimer, "notes">): string {
   return timer.notes || "Your timer is up.";
+}
+
+/** Per-timer notes kept in a combined notification; the full text is on the timer. */
+const COMBINED_NOTES_CHARS = 80;
+/** Under Discord's 2000 characters, the tightest limit a route applies. */
+const COMBINED_BODY_CHARS = 1800;
+/** Room kept for the "and N more" line. */
+const COMBINED_MORE_CHARS = 24;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** One notification for several timers that rang in the same sweep, so the
+ *  webhook queue is not flooded: a title with the count, then one line per
+ *  timer with its notes. Notes go first when the list runs long, then names. */
+export function combinedTimerNotification(
+  timers: ReadonlyArray<Pick<CustomTimer, "name" | "notes">>,
+): {
+  title: string;
+  body: string;
+} {
+  const title = `${timers.length} timers are up`;
+  const names = timers.map((timer) => timer.name);
+  const withNotes = timers.map((timer) => {
+    const notes = clip(timer.notes.replace(/\s+/g, " ").trim(), COMBINED_NOTES_CHARS);
+    return notes ? `${timer.name} - ${notes}` : timer.name;
+  });
+  let lines = withNotes.join("\n").length <= COMBINED_BODY_CHARS ? withNotes : names;
+  if (lines.join("\n").length > COMBINED_BODY_CHARS) {
+    const kept: string[] = [];
+    let used = 0;
+    for (const line of lines) {
+      if (used + line.length + 1 > COMBINED_BODY_CHARS - COMBINED_MORE_CHARS) break;
+      kept.push(line);
+      used += line.length + 1;
+    }
+    lines = [...kept, `and ${lines.length - kept.length} more`];
+  }
+  return { title, body: lines.join("\n") };
 }
