@@ -83,6 +83,8 @@
   "pt.tab": "利润收割者",
   "pt.empty": "尚未记录利润收割者对局。以主机身份在应用运行时完成一次利润收割者赏金，或导入 EE.log。",
   "pt.importResult": "已导入 {imported}，跳过 {skipped}（已存在、客户端记录或无阶段数据）",
+  "pt.skipped.title": "Profit-Taker 记录未保存",
+  "pt.skipped.clientMessage": "你以客户端身份加入了这场战斗。只有主机的游戏会记录护盾、腿部和阶段时间，因此没有可保存的内容。",
   "pt.stat.flight": "飞行",
   "pt.stat.shield": "护盾",
   "pt.stat.leg": "腿部",

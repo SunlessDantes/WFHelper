@@ -87,6 +87,8 @@
   "pt.tab": "Profit-Taker",
   "pt.empty": "Noch keine Profit-Taker-Runs aufgezeichnet. Schließe einen Profit-Taker-Auftrag als Host ab, während die App läuft, oder importiere eine EE.log.",
   "pt.importResult": "{imported} importiert, {skipped} übersprungen (bereits bekannt, Client-Seite oder ohne Phasendaten)",
+  "pt.skipped.title": "Profit-Taker-Run nicht gespeichert",
+  "pt.skipped.clientMessage": "Du warst bei diesem Kampf Client. Nur das Spiel des Hosts protokolliert Schild-, Bein- und Phasenzeiten, daher gab es nichts zu speichern.",
   "pt.stat.flight": "Anflug",
   "pt.stat.shield": "Schilde",
   "pt.stat.leg": "Beine",

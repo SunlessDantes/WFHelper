@@ -75,6 +75,8 @@
   "pt.title": "Partidas de Profit-Taker",
   "pt.empty": "Aún no hay partidas de Profit-Taker registradas. Termina un contrato de Profit-Taker como anfitrión con la aplicación en marcha o importa un EE.log.",
   "pt.importResult": "Importadas {imported}, omitidas {skipped} (ya conocidas, del cliente o sin datos de fase)",
+  "pt.skipped.title": "Partida de Profit-Taker no guardada",
+  "pt.skipped.clientMessage": "Te uniste a este combate como cliente. Solo el juego del anfitrión registra los tiempos de escudos, patas y fases, así que no había nada que guardar.",
   "pt.stat.flight": "Vuelo",
   "pt.stat.shield": "Escudos",
   "pt.stat.leg": "Piernas",

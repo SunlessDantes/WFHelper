@@ -77,6 +77,8 @@
   "pt.tab": "Profit-Taker",
   "pt.empty": "No Profit-Taker runs recorded yet. Finish a Profit-Taker bounty as host with the app running, or import an EE.log.",
   "pt.importResult": "Imported {imported}, skipped {skipped} (already known, client-side, or no phase data)",
+  "pt.skipped.title": "Profit-Taker run not saved",
+  "pt.skipped.clientMessage": "You joined this fight as a client. Only the host's game logs the shield, leg and phase timings, so there was nothing to save.",
   "pt.stat.flight": "Flight",
   "pt.stat.shield": "Shields",
   "pt.stat.leg": "Legs",
