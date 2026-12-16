@@ -15,7 +15,7 @@ import { sortRelicRewards } from "../config/shared/relicRewardOrder";
 import { isWfcdRewardCount } from "../config/shared/wfcdRelicRules";
 import { rewardDisplayName } from "./overlayNames";
 import { getOverlay, type DeRelicReward } from "./publicExportSource";
-import { isRelicVaulted } from "./relicVaulting";
+import { hasRelicDropData, isRelicVaulted } from "./relicVaulting";
 import {
   localizedNameFields,
   lookupItem,
@@ -391,6 +391,8 @@ function buildRelicDatabase(): RelicDatabase {
   const byUniqueNameMap = new Map<string, { groupKey: string; quality: RelicQualityKey }>();
   const market: RewardMarketIndex = new Map();
 
+  const sourceHasDrops = hasRelicDropData(relics);
+
   for (const relic of relics) {
     const parts = (relic.name || "").split(" ");
     if (parts.length < 3) continue;
@@ -410,14 +412,14 @@ function buildRelicDatabase(): RelicDatabase {
         name: baseName,
         tier,
         code,
-        vaulted: isRelicVaulted(relic),
+        vaulted: isRelicVaulted(relic, sourceHasDrops),
         imageUrl: null,
         qualities: {},
       });
     }
 
     const group = groupsMap.get(baseName)!;
-    group.vaulted = group.vaulted && isRelicVaulted(relic);
+    group.vaulted = group.vaulted && isRelicVaulted(relic, sourceHasDrops);
 
     if (quality === "Intact" || (!group.qualities.intact && !group.dropLocations)) {
       let drops = relic.drops;
