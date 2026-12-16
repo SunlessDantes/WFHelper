@@ -5,9 +5,12 @@ import {
   formToDraft,
   onWindowRegainsFocus,
   presetForm,
+  recallOpenTimerForm,
+  rememberOpenTimerForm,
   restoreToggleOnFailure,
   scheduleSummary,
   testNotSentKey,
+  timersSectionView,
   timerToForm,
   toLocalInput,
   weekdayOptions,
@@ -245,5 +248,80 @@ describe("onWindowRegainsFocus", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(win.listeners.get("focus")?.size).toBe(0);
     expect(doc.listeners.get("visibilitychange")?.size).toBe(0);
+  });
+});
+
+describe("the section after a failed read", () => {
+  const ready = {
+    loaded: true,
+    loadFailed: false,
+    store: "ok" as const,
+    count: 0,
+    formOpen: false,
+  };
+
+  it("shows the first-run help and the new-timer button after a read that worked", () => {
+    expect(timersSectionView(ready)).toEqual({ showEmpty: true, showNew: true, showRetry: false });
+  });
+
+  it("hides the first-run help and the new-timer button, and offers a retry, while the read has failed", () => {
+    expect(timersSectionView({ ...ready, loadFailed: true })).toEqual({
+      showEmpty: false,
+      showNew: false,
+      showRetry: true,
+    });
+  });
+
+  it("shows the help again once a later read works", () => {
+    const failed = timersSectionView({ ...ready, loadFailed: true });
+    const recovered = timersSectionView({ ...ready, loadFailed: false });
+    expect(failed.showEmpty).toBe(false);
+    expect(recovered).toEqual({ showEmpty: true, showNew: true, showRetry: false });
+  });
+
+  it("shows no help before the first read, with timers listed, with an open editor or a recovered file", () => {
+    expect(timersSectionView({ ...ready, loaded: false }).showEmpty).toBe(false);
+    expect(timersSectionView({ ...ready, count: 2 }).showEmpty).toBe(false);
+    expect(timersSectionView({ ...ready, formOpen: true })).toMatchObject({
+      showEmpty: false,
+      showNew: false,
+    });
+    expect(timersSectionView({ ...ready, store: "recovered" }).showEmpty).toBe(false);
+  });
+});
+
+describe("the open editor outside the component", () => {
+  it("hands a fresh mount the editor that was open, with the copy it was opened from", () => {
+    rememberOpenTimerForm(null);
+    const form = timerToForm(
+      {
+        id: "abcd1234",
+        name: "Forma",
+        notes: "",
+        enabled: true,
+        schedule: { kind: "interval", hours: 23, anchorMs: NOW },
+      },
+      NOW,
+    );
+    rememberOpenTimerForm({ ...form, name: "Forma (typed)" });
+    const recalled = recallOpenTimerForm();
+    expect(recalled).toEqual({ ...form, name: "Forma (typed)" });
+    expect(recalled?.source?.name).toBe("Forma");
+  });
+
+  it("keeps what was written apart from later edits to either copy", () => {
+    const form = { ...emptyTimerForm(NOW), name: "Dinner" };
+    rememberOpenTimerForm(form);
+    form.name = "changed after";
+    const recalled = recallOpenTimerForm();
+    expect(recalled?.name).toBe("Dinner");
+    if (recalled) recalled.name = "changed again";
+    expect(recallOpenTimerForm()?.name).toBe("Dinner");
+  });
+
+  it("returns nothing once the editor is saved or cancelled", () => {
+    rememberOpenTimerForm({ ...emptyTimerForm(NOW), name: "Dinner" });
+    rememberOpenTimerForm(null);
+    expect(recallOpenTimerForm()).toBeNull();
   });
 });

@@ -144,19 +144,43 @@ export function parseTimerBase(value: unknown): CustomTimerBase | null {
   return { name, notes: cleanText(raw.notes, MAX_TIMER_NOTES_LENGTH), schedule };
 }
 
-/** Saved timers are user data from disk: keep the well-formed ones, one per id. */
-export function normaliseCustomTimers(value: unknown): CustomTimer[] {
-  if (!Array.isArray(value)) return [];
-  const out: CustomTimer[] = [];
+function sameSchedule(raw: unknown, schedule: TimerSchedule): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const a = raw as Record<string, unknown>;
+  const b = schedule as unknown as Record<string, unknown>;
+  const keys = Object.keys(b);
+  return Object.keys(a).length === keys.length && keys.every((key) => a[key] === b[key]);
+}
+
+/** Saved timers are user data from disk: keep the well-formed ones, one per id.
+ *  A row that was kept is switched on only by an `enabled` that is exactly true,
+ *  so a value the writer never produced cannot arm a timer. `lossy` is set when
+ *  any row was dropped or any kept row's name, notes, on/off state or schedule
+ *  differs from what the file held, so a rewrite would lose something. */
+export function loadCustomTimers(value: unknown): { timers: CustomTimer[]; lossy: boolean } {
+  if (!Array.isArray(value)) return { timers: [], lossy: true };
+  const timers: CustomTimer[] = [];
   const ids = new Set<string>();
+  let lossy = false;
   for (const raw of value) {
-    if (out.length >= MAX_CUSTOM_TIMERS) break;
+    if (timers.length >= MAX_CUSTOM_TIMERS) break;
     const draft = parseTimerDraft(raw);
     if (!draft?.id || ids.has(draft.id)) continue;
     ids.add(draft.id);
-    out.push({ ...draft, id: draft.id });
+    const row = raw as Record<string, unknown>;
+    const timer: CustomTimer = { ...draft, id: draft.id, enabled: row.enabled === true };
+    if (
+      row.name !== timer.name ||
+      row.notes !== timer.notes ||
+      row.enabled !== timer.enabled ||
+      !sameSchedule(row.schedule, timer.schedule)
+    ) {
+      lossy = true;
+    }
+    timers.push(timer);
   }
-  return out;
+  if (timers.length < value.length) lossy = true;
+  return { timers, lossy };
 }
 
 /** Midnight of the day holding `ms`, in UTC or local time, plus `days` days and `minutes`. */

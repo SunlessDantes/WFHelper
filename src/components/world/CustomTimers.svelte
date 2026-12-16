@@ -13,9 +13,12 @@
     nextRingLabel,
     onWindowRegainsFocus,
     presetForm,
+    recallOpenTimerForm,
+    rememberOpenTimerForm,
     restoreToggleOnFailure,
     scheduleSummary,
     testNotSentKey,
+    timersSectionView,
     timerToForm,
     weekdayOptions,
     type TimerForm,
@@ -42,9 +45,12 @@
   let timers = $state<CustomTimer[]>([]);
   let store = $state<CustomTimerStoreState>("ok");
   let loaded = $state(false);
+  /** The last read of the saved timers failed, so the empty list is not known to be real. */
+  let loadFailed = $state(false);
   let collapsed = $state<Record<string, boolean>>(loadCollapsedSections());
-  /** The open editor, or null when none is open. */
-  let form = $state<TimerForm | null>(null);
+  /** The open editor, or null when none is open. It outlives this component, which
+   *  a layout change remounts, so it starts from the one left open. */
+  let form = $state<TimerForm | null>(recallOpenTimerForm());
   let busy = $state(false);
   let error = $state("");
   let channels = $state<NotificationChannelState | null>(null);
@@ -55,6 +61,9 @@
   const draftSchedule = $derived(form ? formSchedule(form) : null);
   const canSave = $derived(
     !!form && !!form.name.trim() && draftSchedule !== null && !busy && !locked,
+  );
+  const view = $derived(
+    timersSectionView({ loaded, loadFailed, store, count: timers.length, formOpen: !!form }),
   );
   const full = $derived(timers.length >= MAX_CUSTOM_TIMERS);
   const weekdays = $derived(weekdayOptions($locale));
@@ -82,22 +91,42 @@
     }
   }
 
+  $effect(() => {
+    rememberOpenTimerForm(form ? $state.snapshot(form) : null);
+  });
+
+  /** Reads the saved timers; a failure keeps the error showing and hides what
+   *  would let the player add to a list that was never read. */
+  async function load(): Promise<void> {
+    try {
+      const snapshot = await invoke("getCustomTimers");
+      timers = snapshot.timers;
+      store = snapshot.store;
+      loadFailed = false;
+      error = "";
+    } catch {
+      loadFailed = true;
+      error = $tr("customTimers.loadFailed");
+    } finally {
+      loaded = true;
+    }
+  }
+
   onMount(() => {
     void (async () => {
-      try {
-        const snapshot = await invoke("getCustomTimers");
-        timers = snapshot.timers;
-        store = snapshot.store;
-      } catch {
-        error = $tr("customTimers.loadFailed");
-      } finally {
-        loaded = true;
-      }
+      await load();
       await refreshChannels();
     })();
     const stopFocus = onWindowRegainsFocus(() => void refreshChannels());
     const stopUpdates = on("custom-timers-updated", (next) => {
       timers = next;
+      // A broadcast means a read works; the file's state is read again, as the
+      // failed read never reported it.
+      if (loadFailed) {
+        loadFailed = false;
+        error = "";
+        void load();
+      }
     });
     return () => {
       stopFocus();
@@ -180,7 +209,7 @@
     <div class="timers-card">
       <div class="timers-head">
         <p class="timers-hint">{$tr("customTimers.hint")}</p>
-        {#if !form}
+        {#if view.showNew}
           <button
             class="btn-secondary btn-sm"
             data-timer-new
@@ -201,7 +230,7 @@
         <p class="timers-warning" data-timers-locked>{$tr("customTimers.storeLocked")}</p>
       {/if}
 
-      {#if loaded && store === "ok" && timers.length === 0 && !form}
+      {#if view.showEmpty}
         <div class="timers-empty" data-timers-empty>
           <p class="m-0">{$tr("customTimers.empty")}</p>
           <div class="timers-presets">
@@ -414,6 +443,13 @@
 
       {#if error}
         <p class="timers-error" data-timers-error>{error}</p>
+      {/if}
+      {#if view.showRetry}
+        <div>
+          <button class="btn-secondary btn-sm" data-timers-retry onclick={() => void load()}
+            >{$tr("common.retry")}</button
+          >
+        </div>
       {/if}
     </div>
   </CollapsibleSection>

@@ -1,5 +1,6 @@
 import type {
   CustomTimerBase,
+  CustomTimerStoreState,
   CustomTimerDraft,
   TestCustomTimerResult,
   TimerSchedule,
@@ -126,6 +127,52 @@ export function formToDraft(form: TimerForm): CustomTimerDraft | null {
     notes: form.notes.trim(),
     enabled: form.enabled,
     schedule,
+  };
+}
+
+/** The open editor, kept outside the component: moving the section across a
+ *  layout breakpoint remounts it, and an edit half typed must survive that.
+ *  Module scope is one per renderer window, which is the lifetime wanted. */
+let openForm: TimerForm | null = null;
+
+function cloneTimerForm(form: TimerForm): TimerForm {
+  const source = form.source;
+  return {
+    ...form,
+    source: source ? { ...source, schedule: { ...source.schedule } } : null,
+  };
+}
+
+/** Records the open editor (with the saved copy it was opened from), or null
+ *  once it is saved or cancelled. */
+export function rememberOpenTimerForm(form: TimerForm | null): void {
+  openForm = form ? cloneTimerForm(form) : null;
+}
+
+/** The editor that was open when the section was last shown, or null. */
+export function recallOpenTimerForm(): TimerForm | null {
+  return openForm ? cloneTimerForm(openForm) : null;
+}
+
+/** What the section shows around its list, given how the first read went. A
+ *  failed read leaves an empty list that is not the player's real one, so the
+ *  first-run help and every way to add a timer wait until a read works. */
+export function timersSectionView(state: {
+  loaded: boolean;
+  loadFailed: boolean;
+  store: CustomTimerStoreState;
+  count: number;
+  formOpen: boolean;
+}): { showEmpty: boolean; showNew: boolean; showRetry: boolean } {
+  return {
+    showEmpty:
+      state.loaded &&
+      !state.loadFailed &&
+      state.store === "ok" &&
+      state.count === 0 &&
+      !state.formOpen,
+    showNew: !state.formOpen && !state.loadFailed,
+    showRetry: state.loadFailed,
   };
 }
 

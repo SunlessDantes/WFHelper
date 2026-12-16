@@ -8,7 +8,7 @@ import {
   customTimerBody,
   dueCustomTimers,
   MAX_CUSTOM_TIMERS,
-  normaliseCustomTimers,
+  loadCustomTimers,
   parseTimerBase,
   parseTimerDraft,
   type CustomTimer,
@@ -98,15 +98,16 @@ function _load(): void {
     _quarantineStore();
     return;
   }
-  _timers = normaliseCustomTimers(parsed.timers);
+  const { timers, lossy } = loadCustomTimers(parsed.timers);
+  _timers = timers;
   log.info(`loaded ${_timers.length} custom timers`);
   // A file this version did not write (a newer schema, or one that lost its
-  // version) or one that lost entries in reading would be rewritten by the next
+  // version) or one that changed in reading (rows dropped, or text trimmed,
+  // cut short or an on/off value turned off) would be rewritten by the next
   // save, so the original is copied aside first.
-  const dropped = parsed.timers.length - _timers.length;
-  if (parsed.schemaVersion !== STORE_SCHEMA_VERSION || dropped > 0) {
+  if (parsed.schemaVersion !== STORE_SCHEMA_VERSION || lossy) {
     log.warn(
-      `custom timers file is not in the current format (version ${typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : "missing"}, ${dropped} entries dropped)`,
+      `custom timers file is not in the current format (version ${typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : "missing"}, ${lossy ? "some entries changed or dropped" : "entries intact"})`,
     );
     _quarantineStore();
   }
@@ -238,7 +239,15 @@ function _check(nowMs: number): void {
   const since = _checkedUpTo;
   _checkedUpTo = nowMs;
   // A clock set backwards would otherwise re-ring everything since; just move on.
-  if (nowMs <= since) return;
+  if (nowMs <= since) {
+    // A timer armed while the clock was ahead has an arming time in the future of
+    // the corrected clock; left alone it would swallow every ring up to then,
+    // though the countdown lists them as next. Count from the corrected "now".
+    for (const [id, armedAtMs] of _armedAt) {
+      if (armedAtMs > nowMs) _armedAt.set(id, nowMs);
+    }
+    return;
+  }
   const ringing: Array<{ timer: CustomTimer; firedAtMs: number }> = [];
   for (const entry of dueCustomTimers(_timers, since, nowMs)) {
     const { timer, firedAtMs } = entry;

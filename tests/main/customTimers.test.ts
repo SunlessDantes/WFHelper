@@ -41,8 +41,9 @@ import {
   customTimerBody,
   dueCustomTimers,
   MAX_CUSTOM_TIMERS,
+  MAX_TIMER_NOTES_LENGTH,
   nextTimerFireMs,
-  normaliseCustomTimers,
+  loadCustomTimers,
   normaliseSchedule,
   parseTimerDraft,
   type CustomTimer,
@@ -158,11 +159,11 @@ describe("schedule and timer parsing", () => {
       "junk",
       ...Array.from({ length: MAX_CUSTOM_TIMERS + 5 }, (_, i) => timer({ id: `zz${1000 + i}` })),
     ];
-    const kept = normaliseCustomTimers(saved);
+    const kept = loadCustomTimers(saved).timers;
     expect(kept[0]).toEqual(timer());
     expect(kept).toHaveLength(MAX_CUSTOM_TIMERS);
     expect(kept.some((t) => t.id === "efgh5678" || t.id === "BAD ID")).toBe(false);
-    expect(normaliseCustomTimers("nope")).toEqual([]);
+    expect(loadCustomTimers("nope").timers).toEqual([]);
   });
 });
 
@@ -678,6 +679,55 @@ describe("custom timer service", () => {
       expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
     });
 
+    it("copies a file aside when loading trims or cuts short a note, and reports it recovered", () => {
+      const longNotes = "n".repeat(MAX_TIMER_NOTES_LENGTH + 40);
+      const raw = JSON.stringify({ schemaVersion: 1, timers: [timer({ notes: longNotes })] });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      const snapshot = getCustomTimersSnapshot();
+      expect(snapshot.store).toBe("recovered");
+      expect(snapshot.timers[0].notes).toHaveLength(MAX_TIMER_NOTES_LENGTH);
+      expect(saveCustomTimer({ name: "Fresh", schedule: daily(0) })).toHaveLength(2);
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+
+      _resetCustomTimersForTest();
+      fs.rmSync(backups()[0]);
+      const padded = JSON.stringify({ schemaVersion: 1, timers: [timer({ name: " Loid Voca " })] });
+      fs.writeFileSync(storeFile(), padded);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("recovered");
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([padded]);
+    });
+
+    it("loads a row whose enabled is not a boolean as off, copies the file aside and never rings it", () => {
+      const raw = JSON.stringify({
+        schemaVersion: 1,
+        timers: [
+          { ...timer(), enabled: "false", schedule: daily(16 * 60) },
+          { ...timer({ id: "efgh5678" }), enabled: 0, schedule: daily(16 * 60) },
+        ],
+      });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
+      const snapshot = getCustomTimersSnapshot();
+      expect(snapshot.store).toBe("recovered");
+      expect(snapshot.timers.map((t) => t.enabled)).toEqual([false, false]);
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+      _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("copies a file aside when a schedule field is changed in reading", () => {
+      const raw = JSON.stringify({
+        schemaVersion: 1,
+        timers: [timer({ schedule: { kind: "interval", hours: 8, anchorMs: 1.5 } })],
+      });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("recovered");
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+    });
+
     it("leaves a sound current file alone", () => {
       fs.writeFileSync(storeFile(), original());
       initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
@@ -749,6 +799,20 @@ describe("custom timer service", () => {
     _checkForTest(Date.UTC(2026, 11, 14, 15, 30));
     saveCustomTimer({ ...saved, name: "Supper" });
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("rings the first ring inside the corrected interval when a timer was armed while the clock ran ahead", () => {
+    vi.useFakeTimers();
+    // The clock reads 15:00 when the timer is made, an hour ahead of the real time.
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 15, 0));
+    initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 0));
+    saveCustomTimer({ name: "Dinner", schedule: daily(14 * 60 + 30) });
+    // The clock is corrected to 14:00; the countdown shows 14:30 as next.
+    _checkForTest(Date.UTC(2026, 11, 14, 14, 0));
+    _checkForTest(Date.UTC(2026, 11, 14, 14, 29));
+    expect(notify).not.toHaveBeenCalled();
+    _checkForTest(Date.UTC(2026, 11, 14, 14, 30, 5));
     expect(notify).toHaveBeenCalledTimes(1);
   });
 });
