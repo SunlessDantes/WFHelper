@@ -267,6 +267,15 @@ export function initialize(windowRef: import("electron").BrowserWindow): void {
       log.info("Discarding update result from a check started before a beta setting change");
       return;
     }
+    // A beta published as a normal release can still show up while betas are off.
+    if (!betaUpdatesEnabled && isPrereleaseVersion(info?.version)) {
+      log.info(`Ignoring prerelease ${info?.version} while beta updates are off`);
+      setUpdateState("not-available", {
+        ...toInfoPatch(info),
+        message: "You are on the latest version.",
+      });
+      return;
+    }
     log.info("Update available:", info?.version);
     setUpdateState("available", {
       ...toInfoPatch(info),
@@ -368,6 +377,12 @@ export async function checkForUpdates(
     return checkPromise;
   }
 
+  // A download may have started and finished while the probe was pending; the
+  // library check would overwrite "downloaded" with "checking".
+  if (isDownloadBusy()) {
+    return { ok: true, source, state: updateState };
+  }
+
   const generation = preferenceGeneration;
   activeCheckGeneration = generation;
   checkPromise = (async () => {
@@ -420,7 +435,6 @@ export async function downloadUpdate(): Promise<{
       releaseNotes: null,
       message,
     });
-    void checkForUpdates("settings");
     return { ok: false, message, state: updateState };
   }
 

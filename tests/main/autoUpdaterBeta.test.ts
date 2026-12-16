@@ -10,13 +10,35 @@ const state = vi.hoisted(() => ({
     checkForUpdates: vi.fn(async (): Promise<unknown> => null),
     downloadUpdate: vi.fn(async () => []),
   },
+  feedConfig: "provider: generic\n",
+  releaseProbe: null as (() => void) | null,
 }));
 
 vi.mock("electron", () => ({ app: { isPackaged: true } }));
 vi.mock("electron-updater", () => ({ autoUpdater: state.updater }));
 vi.mock("electron-log/main", () => ({}));
 vi.mock("node:fs", () => ({
-  default: { existsSync: () => true, readFileSync: () => "provider: generic\n" },
+  default: { existsSync: () => true, readFileSync: () => state.feedConfig },
+}));
+// The feed probe stays pending until a test releases it.
+vi.mock("node:https", () => ({
+  default: {
+    request: (_url: string, _opts: unknown, onResponse: (res: unknown) => void) => ({
+      setTimeout: vi.fn(),
+      on: vi.fn(),
+      destroy: vi.fn(),
+      end: () => {
+        state.releaseProbe = () =>
+          onResponse({
+            statusCode: 200,
+            resume: () => undefined,
+            on: (event: string, handler: () => void) => {
+              if (event === "end") handler();
+            },
+          });
+      },
+    }),
+  },
 }));
 vi.mock("../../services/appLifecycle", () => ({ markQuitting: vi.fn() }));
 vi.mock("../../services/logger", () => ({
@@ -38,6 +60,8 @@ describe("beta updates setting", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     state.updater.allowPrerelease = false;
+    state.feedConfig = "provider: generic\n";
+    state.releaseProbe = null;
     state.updater.on.mockClear();
     state.updater.checkForUpdates.mockReset();
     state.updater.checkForUpdates.mockImplementation(async () => null);
@@ -134,12 +158,65 @@ describe("beta updates setting", () => {
     expect(updater.getUpdateState().status).toBe("available");
 
     updater.setBetaUpdatesEnabled(false);
+    await vi.waitFor(() => expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1));
     const result = await updater.downloadUpdate();
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(result.ok).toBe(false);
+    // The refusal is a backstop only; it must not start another check.
+    expect(state.updater.checkForUpdates).toHaveBeenCalledTimes(1);
     expect(state.updater.downloadUpdate).not.toHaveBeenCalled();
     expect(updater.getUpdateState().status).toBe("not-available");
     expect(updater.getUpdateState().version).toBeNull();
+  });
+
+  it("does not offer a prerelease that the feed reports while betas are off", async () => {
+    const updater = await loadUpdater();
+    updater.initialize(fakeWindow);
+
+    emit("update-available", { version: "2.4.0-beta.1" });
+
+    expect(updater.getUpdateState().status).toBe("not-available");
+    expect(updater.getUpdateState().status).not.toBe("available");
+  });
+
+  it("offers a prerelease when betas are on", async () => {
+    const updater = await loadUpdater();
+    updater.setBetaUpdatesEnabled(true);
+    updater.initialize(fakeWindow);
+
+    emit("update-available", { version: "2.4.0-beta.1" });
+
+    expect(updater.getUpdateState()).toMatchObject({
+      status: "available",
+      version: "2.4.0-beta.1",
+    });
+  });
+
+  it("offers a stable update while betas are off", async () => {
+    const updater = await loadUpdater();
+    updater.initialize(fakeWindow);
+
+    emit("update-available", { version: "2.4.0" });
+
+    expect(updater.getUpdateState().status).toBe("available");
+  });
+
+  it("does not let a delayed check overwrite a finished download", async () => {
+    state.feedConfig = "provider: github\nowner: someone\nrepo: app\n";
+    const updater = await loadUpdater();
+    updater.initialize(fakeWindow);
+
+    const pending = updater.checkForUpdates("manual");
+    await vi.waitFor(() => expect(state.releaseProbe).not.toBeNull());
+
+    emit("update-downloaded", { version: "2.4.0" });
+    expect(updater.getUpdateState().status).toBe("downloaded");
+    state.releaseProbe?.();
+    await pending;
+
+    expect(updater.getUpdateState()).toMatchObject({ status: "downloaded", version: "2.4.0" });
+    expect(state.updater.checkForUpdates).not.toHaveBeenCalled();
   });
 
   it("still downloads a stable update while betas are off", async () => {

@@ -31,9 +31,9 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if ($tag -match '^v\d+\.\d+\.\d+$') {
+          if ($tag -cmatch '^v\d+\.\d+\.\d+$') {
             "prerelease=false" >> $env:GITHUB_OUTPUT
-          } elseif ($tag -match '^v\d+\.\d+\.\d+-(beta|alpha)\.\d+$') {
+          } elseif ($tag -cmatch '^v\d+\.\d+\.\d+-(beta|alpha)\.\d+$') {
             "prerelease=true" >> $env:GITHUB_OUTPUT
           } else {
             throw "Unsupported release tag '$tag'. Use vX.Y.Z, vX.Y.Z-beta.N or vX.Y.Z-alpha.N."
