@@ -13,7 +13,9 @@ const h = vi.hoisted(() => ({
   dispatched: [] as Array<{ source: string; title: string; body: string }>,
   broadcasts: [] as Array<{ channel: string; payload: unknown }>,
   nativeRoute: true,
-  reachFor: [] as string[],
+  reachFor: [] as Array<{ source: string; nativeSupported: boolean }>,
+  nativeSupported: true,
+  saveArgs: [] as unknown[][],
   testResult: "sent",
 }));
 
@@ -35,6 +37,7 @@ vi.mock("../../ipc/popoutIpc", () => ({
 }));
 
 vi.mock("../../ipc/worldStateIpc", () => ({
+  canSendNotifications: () => h.nativeSupported,
   sendDesktopNotificationRaw: (title: string, body: string, kind: string, options?: unknown) => {
     h.nativeSends.push({ title, body, kind, options });
   },
@@ -46,7 +49,11 @@ vi.mock("../../services/customTimers", () => ({
   },
   shutdownCustomTimers: () => {},
   getCustomTimers: () => [],
-  saveCustomTimer: (draft: unknown) => (draft ? [draft] : null),
+  getCustomTimersSnapshot: () => ({ timers: [], store: "recovered" }),
+  saveCustomTimer: (draft: unknown, base?: unknown) => {
+    h.saveArgs.push([draft, base]);
+    return draft ? [draft] : null;
+  },
   setCustomTimerEnabled: () => null,
   deleteCustomTimer: () => null,
   testCustomTimer: () => h.testResult,
@@ -57,14 +64,15 @@ vi.mock("../../services/notificationChannels", () => ({
     h.dispatched.push(payload);
     if (h.nativeRoute) native?.();
   },
-  dispatchReach: (source: string) => {
-    h.reachFor.push(source);
+  dispatchReach: (source: string, nativeSupported: boolean) => {
+    h.reachFor.push({ source, nativeSupported });
     return "gameGated";
   },
 }));
 
 import { register } from "../../ipc/customTimersIpc";
 import {
+  CUSTOM_TIMERS_GET,
   CUSTOM_TIMERS_SAVE,
   CUSTOM_TIMERS_TEST,
   CUSTOM_TIMERS_UPDATED,
@@ -79,6 +87,8 @@ describe("custom timers IPC", () => {
     h.broadcasts.length = 0;
     h.nativeRoute = true;
     h.reachFor.length = 0;
+    h.saveArgs.length = 0;
+    h.nativeSupported = true;
     h.testResult = "sent";
     register();
   });
@@ -98,7 +108,17 @@ describe("custom timers IPC", () => {
 
   it("asks the channel layer whether the customTimers route would deliver", () => {
     expect(h.deps!.reach()).toBe("gameGated");
-    expect(h.reachFor).toEqual(["customTimers"]);
+    expect(h.reachFor).toEqual([{ source: "customTimers", nativeSupported: true }]);
+  });
+
+  it("tells the channel layer whether this system can show a desktop notification", () => {
+    h.nativeSupported = false;
+    h.deps!.reach();
+    expect(h.reachFor).toEqual([{ source: "customTimers", nativeSupported: false }]);
+  });
+
+  it("hands the renderer the list together with how the file fared", () => {
+    expect(h.handlers.get(CUSTOM_TIMERS_GET)!({})).toEqual({ timers: [], store: "recovered" });
   });
 
   it("hands a test's outcome back to the renderer as it is", () => {
@@ -125,5 +145,12 @@ describe("custom timers IPC", () => {
   it("hands the renderer's draft to the service", () => {
     const save = h.handlers.get(CUSTOM_TIMERS_SAVE)!;
     expect(save({}, { name: "x" })).toEqual([{ name: "x" }]);
+    expect(h.saveArgs).toEqual([[{ name: "x" }, undefined]]);
+  });
+
+  it("hands the copy the editor was opened from to the service as well", () => {
+    const save = h.handlers.get(CUSTOM_TIMERS_SAVE)!;
+    save({}, { name: "x" }, { name: "y" });
+    expect(h.saveArgs).toEqual([[{ name: "x" }, { name: "y" }]]);
   });
 });

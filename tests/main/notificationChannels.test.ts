@@ -620,7 +620,7 @@ describe("dispatchReach", () => {
 
   it("names the gate when it is all that stops the toast, and the routing otherwise", async () => {
     const reachOf = async (setup: Setup): Promise<string> =>
-      (await seed(setup)).dispatchReach("customTimers");
+      (await seed(setup)).dispatchReach("customTimers", true);
 
     expect(
       await reachOf({
@@ -656,6 +656,19 @@ describe("dispatchReach", () => {
     ).toBe("delivers");
   });
 
+  it("does not count the desktop toast when the system cannot show one", async () => {
+    const reachOf = async (setup: Setup): Promise<string> =>
+      (await seed(setup)).dispatchReach("customTimers", false);
+    const open = { native: true, webhook: false, configured: false, gated: false, running: true };
+
+    expect(await reachOf(open)).toBe("unsupported");
+    // The unsupported system is the more lasting reason, so it is named over the game gate.
+    expect(await reachOf({ ...open, gated: true, running: false })).toBe("unsupported");
+    // A webhook that would carry it still does, and a switched-off route is just that.
+    expect(await reachOf({ ...open, webhook: true, configured: true })).toBe("delivers");
+    expect(await reachOf({ ...open, native: false })).toBe("notRouted");
+  });
+
   it("says delivers exactly when dispatch would reach a route", async () => {
     const flags = [false, true];
     for (const native of flags) {
@@ -667,7 +680,7 @@ describe("dispatchReach", () => {
               const channels = await seed(setup);
               fetchMock.mockClear();
               const toast = vi.fn();
-              const reach = channels.dispatchReach("customTimers");
+              const reach = channels.dispatchReach("customTimers", true);
               channels.dispatch({ source: "customTimers", title: "t", body: "b" }, toast);
               const posts = webhook && configured;
               if (posts) await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -688,7 +701,7 @@ describe("dispatchReach", () => {
       gated: true,
       running: false,
     });
-    channels.dispatchReach("customTimers");
+    channels.dispatchReach("customTimers", true);
     expect(h.infos.filter((line) => line.includes("holding desktop"))).toEqual([]);
   });
 });

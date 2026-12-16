@@ -5,6 +5,7 @@ import {
   formToDraft,
   onWindowRegainsFocus,
   presetForm,
+  restoreToggleOnFailure,
   scheduleSummary,
   testNotSentKey,
   timerToForm,
@@ -76,6 +77,48 @@ describe("custom timer form", () => {
     expect(formToDraft(timerToForm(interval, NOW))).toEqual(interval);
   });
 
+  it("keeps the exact stored anchor when the start field is left as shown", () => {
+    // Restart stamps "now + hours", seconds and milliseconds included.
+    const anchorMs = new Date(2026, 11, 15, 14, 3, 27, 412).getTime();
+    const saved = {
+      id: "abcd1234",
+      name: "Forma",
+      notes: "",
+      enabled: true,
+      schedule: { kind: "interval" as const, hours: 23, anchorMs },
+    };
+    const form = timerToForm(saved, NOW);
+    expect(form.start).toBe("2026-12-15T14:03");
+    expect(formToDraft(form)).toEqual(saved);
+    // Editing hours leaves the start field alone, so the anchor is kept.
+    expect(formSchedule({ ...form, hours: "12" })).toEqual({
+      kind: "interval",
+      hours: 12,
+      anchorMs,
+    });
+    // Typing a start time, even the same minute, is the player's own value.
+    expect(formSchedule({ ...form, start: "2026-12-15T15:00" })).toEqual({
+      kind: "interval",
+      hours: 23,
+      anchorMs: new Date(2026, 11, 15, 15, 0).getTime(),
+    });
+  });
+
+  it("remembers the saved copy it was opened from, apart from later edits to the form", () => {
+    const saved = {
+      id: "abcd1234",
+      name: "Forma",
+      notes: "claim",
+      enabled: true,
+      schedule: { kind: "daily" as const, minutes: 30, utc: true },
+    };
+    const form = timerToForm(saved, NOW);
+    expect(form.source).toEqual({ name: "Forma", notes: "claim", schedule: saved.schedule });
+    expect(form.source?.schedule).not.toBe(saved.schedule);
+    expect(emptyTimerForm(NOW).source).toBeNull();
+    expect(presetForm("dailyReset", NOW, t).source).toBeNull();
+  });
+
   it("fills presets: game resets in UTC, a Forma 23 hours from now", () => {
     expect(formSchedule(presetForm("dailyReset", NOW, t))).toEqual({
       kind: "daily",
@@ -138,7 +181,22 @@ describe("test notification result", () => {
     expect(testNotSentKey("sent")).toBeNull();
     expect(testNotSentKey("gameGated")).toBe("customTimers.testGameGated");
     expect(testNotSentKey("notRouted")).toBe("customTimers.testNotRouted");
+    expect(testNotSentKey("unsupported")).toBe("customTimers.testUnsupported");
     expect(testNotSentKey("missing")).toBe("customTimers.testFailed");
+  });
+});
+
+describe("restoreToggleOnFailure", () => {
+  it("puts the checkbox back to the timer's state when the change did not go through", () => {
+    const input = { checked: false };
+    restoreToggleOnFailure(input, true, false);
+    expect(input.checked).toBe(true);
+  });
+
+  it("leaves the checkbox as flipped when the change went through", () => {
+    const input = { checked: false };
+    restoreToggleOnFailure(input, true, true);
+    expect(input.checked).toBe(false);
   });
 });
 

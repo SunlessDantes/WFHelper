@@ -9,8 +9,11 @@ import {
   dueCustomTimers,
   MAX_CUSTOM_TIMERS,
   normaliseCustomTimers,
+  parseTimerBase,
   parseTimerDraft,
   type CustomTimer,
+  type CustomTimerStoreState,
+  type CustomTimersSnapshot,
   type TestCustomTimerResult,
 } from "../config/shared/customTimers";
 import type { DispatchReach } from "../config/shared/notifications";
@@ -40,24 +43,28 @@ const _armedAt = new Map<string, number>();
 /** The latest ring delivered for each timer. A clock stepped backwards makes the
  *  same ring come round again; one at or before this is not rung twice. */
 const _lastRung = new Map<string, number>();
-/** Set when the store file could not be read and could not be copied aside: the
- *  file is then the only copy of the player's timers, so nothing may replace it. */
-let _storeLocked = false;
+/** How the store file fared at load. "locked": it could not be read in full and
+ *  could not be copied aside, so it is the only copy of the player's timers and
+ *  nothing may replace it. "recovered": a copy was kept and what could be read
+ *  is in use. */
+let _storeState: CustomTimerStoreState = "ok";
 
 function _storePath(): string {
   return userDataPath("custom-timers.json");
 }
 
-/** An unreadable store is kept, not overwritten: it may be the player's only copy.
- *  If it cannot be copied aside, the store locks for the session instead. */
+/** A store that was not read in full is kept, not overwritten: it may be the
+ *  player's only copy. If it cannot be copied aside, the store locks for the
+ *  session instead. */
 function _quarantineStore(): void {
   const file = _storePath();
   const backup = `${file}.corrupt-${Date.now()}`;
   try {
     fs.copyFileSync(file, backup);
-    log.warn(`unreadable custom timers file copied to ${backup}; starting with no timers`);
+    _storeState = "recovered";
+    log.warn(`custom timers file was not fully readable; a copy was kept at ${backup}`);
   } catch (err) {
-    _storeLocked = true;
+    _storeState = "locked";
     log.warn(
       `could not keep the unreadable custom timers file; leaving it untouched: ${normalizeErrorMessage(err)}`,
     );
@@ -65,7 +72,7 @@ function _quarantineStore(): void {
 }
 
 function _load(): void {
-  _storeLocked = false;
+  _storeState = "ok";
   let raw: string;
   try {
     raw = fs.readFileSync(_storePath(), "utf8");
@@ -77,13 +84,30 @@ function _load(): void {
     return;
   }
   if (!raw.trim()) return;
+  let parsed: { schemaVersion?: unknown; timers?: unknown } | null;
   try {
-    const parsed = JSON.parse(raw) as { timers?: unknown } | null;
-    if (!parsed || !Array.isArray(parsed.timers)) throw new Error("no timers list");
-    _timers = normaliseCustomTimers(parsed.timers);
-    log.info(`loaded ${_timers.length} custom timers`);
-  } catch (err) {
-    log.warn("failed to load custom timers:", normalizeErrorMessage(err));
+    parsed = JSON.parse(raw) as typeof parsed;
+  } catch {
+    // The parser's message quotes the text it choked on, which holds the player's notes.
+    log.warn("custom timers file is not valid JSON");
+    _quarantineStore();
+    return;
+  }
+  if (!parsed || !Array.isArray(parsed.timers)) {
+    log.warn("custom timers file has no timers list");
+    _quarantineStore();
+    return;
+  }
+  _timers = normaliseCustomTimers(parsed.timers);
+  log.info(`loaded ${_timers.length} custom timers`);
+  // A file this version did not write (a newer schema, or one that lost its
+  // version) or one that lost entries in reading would be rewritten by the next
+  // save, so the original is copied aside first.
+  const dropped = parsed.timers.length - _timers.length;
+  if (parsed.schemaVersion !== STORE_SCHEMA_VERSION || dropped > 0) {
+    log.warn(
+      `custom timers file is not in the current format (version ${typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : "missing"}, ${dropped} entries dropped)`,
+    );
     _quarantineStore();
   }
 }
@@ -119,33 +143,62 @@ export function getCustomTimers(): CustomTimer[] {
   return _timers.map((timer) => ({ ...timer, schedule: { ...timer.schedule } }));
 }
 
+/** The list with how the file fared, for a window that is opening the section. */
+export function getCustomTimersSnapshot(): CustomTimersSnapshot {
+  return { timers: getCustomTimers(), store: _storeState };
+}
+
 /** Creates a timer, or replaces the one with the draft's id. Null when the
  *  draft is invalid, names an unknown timer, the list is full, or it could not
  *  be written. A saved timer keeps its on/off state: the editor has no switch
- *  for it, and its copy may be older than a toggle made while it was open. */
-export function saveCustomTimer(value: unknown): CustomTimer[] | null {
-  if (_storeLocked) return null;
+ *  for it, and its copy may be older than a toggle made while it was open.
+ *
+ *  `base` is the copy the editor was opened from. With it, only the fields the
+ *  player changed since (name, notes, schedule as a whole) replace the stored
+ *  ones, so a restart or an edit from another window made meanwhile survives.
+ *  A `base` that does not parse refuses the save. */
+export function saveCustomTimer(value: unknown, base?: unknown): CustomTimer[] | null {
+  if (_storeState === "locked") return null;
   const draft = parseTimerDraft(value);
   if (!draft) return null;
+  const opened = base === undefined ? null : parseTimerBase(base);
+  if (base !== undefined && !opened) return null;
   if (draft.id) {
     const current = _timers.find((timer) => timer.id === draft.id);
     if (!current) return null;
-    const replaced: CustomTimer = { ...draft, id: current.id, enabled: current.enabled };
+    const replaced: CustomTimer = {
+      id: current.id,
+      enabled: current.enabled,
+      name: !opened || draft.name !== opened.name ? draft.name : current.name,
+      notes: !opened || draft.notes !== opened.notes ? draft.notes : current.notes,
+      schedule:
+        !opened || !_sameSchedule(draft.schedule, opened.schedule)
+          ? draft.schedule
+          : current.schedule,
+    };
     // Only a new schedule starts a fresh count; a rename must not drop a ring
     // that fell since the last sweep.
-    const rescheduled = JSON.stringify(current.schedule) !== JSON.stringify(replaced.schedule);
-    return _commit(
+    const rescheduled = !_sameSchedule(current.schedule, replaced.schedule);
+    const saved = _commit(
       _timers.map((timer) => (timer.id === current.id ? replaced : timer)),
       rescheduled ? current.id : null,
     );
+    // A new schedule is a new series of rings: one at or before the last ring of
+    // the old series (after a clock set back) is not a repeat.
+    if (saved && rescheduled) _lastRung.delete(current.id);
+    return saved;
   }
   if (_timers.length >= MAX_CUSTOM_TIMERS) return null;
   const id = _newId();
   return _commit([..._timers, { ...draft, id }], id);
 }
 
+function _sameSchedule(a: CustomTimer["schedule"], b: CustomTimer["schedule"]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function setCustomTimerEnabled(id: unknown, enabled: unknown): CustomTimer[] | null {
-  if (_storeLocked) return null;
+  if (_storeState === "locked") return null;
   if (typeof id !== "string" || typeof enabled !== "boolean") return null;
   const current = _timers.find((timer) => timer.id === id);
   if (!current) return null;
@@ -156,7 +209,7 @@ export function setCustomTimerEnabled(id: unknown, enabled: unknown): CustomTime
 }
 
 export function deleteCustomTimer(id: unknown): CustomTimer[] | null {
-  if (_storeLocked) return null;
+  if (_storeState === "locked") return null;
   if (typeof id !== "string" || !_timers.some((timer) => timer.id === id)) return null;
   const next = _commit(
     _timers.filter((timer) => timer.id !== id),
@@ -235,7 +288,7 @@ export function _resetCustomTimersForTest(): void {
   _checkedUpTo = 0;
   _armedAt.clear();
   _lastRung.clear();
-  _storeLocked = false;
+  _storeState = "ok";
 }
 
 /** Test-only: run one sweep at a chosen time. */

@@ -1,4 +1,5 @@
 import type {
+  CustomTimerBase,
   CustomTimerDraft,
   TestCustomTimerResult,
   TimerSchedule,
@@ -26,6 +27,10 @@ export interface TimerForm {
   /** Weekly: 0 (Sunday) to 6. */
   weekday: string;
   utc: boolean;
+  /** The saved timer as the editor was opened from it, or null for a new one.
+   *  Sent with the save so main applies only what the player changed, and kept
+   *  so an untouched start field keeps the stored anchor to the millisecond. */
+  source: CustomTimerBase | null;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -66,6 +71,7 @@ export function emptyTimerForm(nowMs: number): TimerForm {
     time: "00:00",
     weekday: "1",
     utc: false,
+    source: null,
   };
 }
 
@@ -78,6 +84,7 @@ export function timerToForm(timer: CustomTimerDraft & { id: string }, nowMs: num
     notes: timer.notes,
     enabled: timer.enabled,
     repeat: timer.schedule.kind,
+    source: { name: timer.name, notes: timer.notes, schedule: { ...timer.schedule } },
   };
   const s = timer.schedule;
   if (s.kind === "interval")
@@ -93,6 +100,12 @@ export function formSchedule(form: TimerForm): TimerSchedule | null {
     const anchorMs = new Date(form.start).getTime();
     if (!Number.isInteger(hours) || hours < 1 || hours > 168) return null;
     if (!form.start || !Number.isFinite(anchorMs)) return null;
+    // The field shows the anchor to the minute; left as it was shown, the
+    // stored anchor (which may carry seconds) stays exactly as it is.
+    const stored = form.source?.schedule;
+    if (stored?.kind === "interval" && form.start === toLocalInput(stored.anchorMs)) {
+      return { kind: "interval", hours, anchorMs: stored.anchorMs };
+    }
     return { kind: "interval", hours, anchorMs };
   }
   const minutes = timeToMinutes(form.time);
@@ -207,7 +220,19 @@ export function testNotSentKey(result: TestCustomTimerResult): MessageKey | null
   if (result === "sent") return null;
   if (result === "gameGated") return "customTimers.testGameGated";
   if (result === "notRouted") return "customTimers.testNotRouted";
+  if (result === "unsupported") return "customTimers.testUnsupported";
   return "customTimers.testFailed";
+}
+
+/** After a switch is flipped in the row: the browser has already moved the
+ *  checkbox, and when the change was refused the list is unchanged, so Svelte
+ *  has nothing to re-render. Puts the box back to the timer's real state. */
+export function restoreToggleOnFailure(
+  input: { checked: boolean },
+  enabled: boolean,
+  succeeded: boolean,
+): void {
+  if (!succeeded) input.checked = enabled;
 }
 
 interface FocusSource {

@@ -13,6 +13,7 @@
     nextRingLabel,
     onWindowRegainsFocus,
     presetForm,
+    restoreToggleOnFailure,
     scheduleSummary,
     testNotSentKey,
     timerToForm,
@@ -26,6 +27,7 @@
     MAX_TIMER_NOTES_LENGTH,
     nextTimerFireMs,
     type CustomTimer,
+    type CustomTimerStoreState,
   } from "../../../config/shared/customTimers.js";
   import type { NotificationChannelState } from "../../../config/shared/notifications.js";
 
@@ -38,6 +40,7 @@
   const nowMs = $derived($clock);
 
   let timers = $state<CustomTimer[]>([]);
+  let store = $state<CustomTimerStoreState>("ok");
   let loaded = $state(false);
   let collapsed = $state<Record<string, boolean>>(loadCollapsedSections());
   /** The open editor, or null when none is open. */
@@ -47,8 +50,12 @@
   let channels = $state<NotificationChannelState | null>(null);
   let testedId = $state<string | null>(null);
 
+  /** The file could not be read or copied aside: every change is refused until restart. */
+  const locked = $derived(store === "locked");
   const draftSchedule = $derived(form ? formSchedule(form) : null);
-  const canSave = $derived(!!form && !!form.name.trim() && draftSchedule !== null && !busy);
+  const canSave = $derived(
+    !!form && !!form.name.trim() && draftSchedule !== null && !busy && !locked,
+  );
   const full = $derived(timers.length >= MAX_CUSTOM_TIMERS);
   const weekdays = $derived(weekdayOptions($locale));
   // Unknown (a popout that cannot read routing) shows no warning rather than a wrong one.
@@ -78,7 +85,9 @@
   onMount(() => {
     void (async () => {
       try {
-        timers = await invoke("getCustomTimers");
+        const snapshot = await invoke("getCustomTimers");
+        timers = snapshot.timers;
+        store = snapshot.store;
       } catch {
         error = $tr("customTimers.loadFailed");
       } finally {
@@ -119,15 +128,18 @@
     if (!form) return;
     const draft = formToDraft(form);
     if (!draft) return;
-    if (await run(() => invoke("saveCustomTimer", draft))) form = null;
+    const base = form.source ?? undefined;
+    if (await run(() => invoke("saveCustomTimer", draft, base))) form = null;
   }
 
   function startNew(preset?: TimerPreset): void {
+    if (locked) return;
     error = "";
     form = preset ? presetForm(preset, Date.now(), $tr) : emptyTimerForm(Date.now());
   }
 
   function edit(timer: CustomTimer): void {
+    if (locked) return;
     error = "";
     form = timerToForm(timer, Date.now());
   }
@@ -135,7 +147,7 @@
   /** Counts an interval timer again from now, as when a new Forma goes in. */
   function restart(timer: CustomTimer): void {
     const schedule = timer.schedule;
-    if (schedule.kind !== "interval") return;
+    if (schedule.kind !== "interval" || locked) return;
     const anchorMs = Date.now() + schedule.hours * 60 * 60_000;
     void run(() => invoke("saveCustomTimer", { ...timer, schedule: { ...schedule, anchorMs } }));
   }
@@ -172,7 +184,7 @@
           <button
             class="btn-secondary btn-sm"
             data-timer-new
-            disabled={full || busy}
+            disabled={full || busy || locked}
             title={full ? $tr("customTimers.full", { max: String(MAX_CUSTOM_TIMERS) }) : null}
             onclick={() => startNew()}>{$tr("customTimers.new")}</button
           >
@@ -183,7 +195,13 @@
         <p class="timers-warning" data-timers-muted>{$tr("customTimers.muted")}</p>
       {/if}
 
-      {#if loaded && timers.length === 0 && !form}
+      {#if store === "recovered"}
+        <p class="timers-warning" data-timers-recovered>{$tr("customTimers.storeRecovered")}</p>
+      {:else if locked}
+        <p class="timers-warning" data-timers-locked>{$tr("customTimers.storeLocked")}</p>
+      {/if}
+
+      {#if loaded && store === "ok" && timers.length === 0 && !form}
         <div class="timers-empty" data-timers-empty>
           <p class="m-0">{$tr("customTimers.empty")}</p>
           <div class="timers-presets">
@@ -212,12 +230,16 @@
           <input
             type="checkbox"
             checked={timer.enabled}
-            disabled={busy}
+            disabled={busy || locked}
             title={timer.enabled ? $tr("customTimers.turnOff") : $tr("customTimers.turnOn")}
             aria-label={timer.enabled ? $tr("customTimers.turnOff") : $tr("customTimers.turnOn")}
             data-timer-toggle
-            onchange={(event) =>
-              run(() => invoke("setCustomTimerEnabled", timer.id, event.currentTarget.checked))}
+            onchange={async (event) => {
+              // The target is gone once the call returns.
+              const input = event.currentTarget;
+              const ok = await run(() => invoke("setCustomTimerEnabled", timer.id, input.checked));
+              restoreToggleOnFailure(input, timer.enabled, ok);
+            }}
           />
           <div class="timers-text">
             <span class="timers-name">{timer.name}</span>
@@ -242,7 +264,7 @@
               class="timers-icon"
               title={$tr("customTimers.restart")}
               aria-label={$tr("customTimers.restart")}
-              disabled={busy}
+              disabled={busy || locked}
               data-timer-restart
               onclick={() => restart(timer)}>↻</button
             >
@@ -258,7 +280,7 @@
             class="timers-icon"
             title={$tr("customTimers.edit")}
             aria-label={$tr("customTimers.edit")}
-            disabled={busy}
+            disabled={busy || locked}
             data-timer-edit
             onclick={() => edit(timer)}>✎</button
           >
@@ -266,7 +288,7 @@
             class="timers-icon timers-icon--danger"
             title={$tr("common.delete")}
             aria-label={$tr("common.delete")}
-            disabled={busy}
+            disabled={busy || locked}
             data-timer-delete
             onclick={() => run(() => invoke("deleteCustomTimer", timer.id))}>×</button
           >

@@ -2,7 +2,7 @@ import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import { broadcastToRenderers } from "./popoutIpc";
 import * as customTimers from "../services/customTimers";
 import { dispatch, dispatchReach } from "../services/notificationChannels";
-import { sendDesktopNotificationRaw } from "./worldStateIpc";
+import { canSendNotifications, sendDesktopNotificationRaw } from "./worldStateIpc";
 import {
   CUSTOM_TIMERS_DELETE,
   CUSTOM_TIMERS_GET,
@@ -20,15 +20,17 @@ export function register(): void {
       dispatch({ source: "customTimers", title, body }, () => {
         sendDesktopNotificationRaw(title, body, "world", { withholdText: true });
       }),
-    reach: () => dispatchReach("customTimers"),
+    reach: () => dispatchReach("customTimers", canSendNotifications()),
     broadcast: (timers) => broadcastToRenderers(CUSTOM_TIMERS_UPDATED, timers),
   });
 
   handleAuthorized(CUSTOM_TIMERS_GET, assertMainRendererSender, () =>
-    customTimers.getCustomTimers(),
+    customTimers.getCustomTimersSnapshot(),
   );
-  handleAuthorized(CUSTOM_TIMERS_SAVE, assertMainRendererSender, (_event, draft: unknown) =>
-    customTimers.saveCustomTimer(draft),
+  handleAuthorized(
+    CUSTOM_TIMERS_SAVE,
+    assertMainRendererSender,
+    (_event, draft: unknown, base?: unknown) => customTimers.saveCustomTimer(draft, base),
   );
   handleAuthorized(
     CUSTOM_TIMERS_SET_ENABLED,

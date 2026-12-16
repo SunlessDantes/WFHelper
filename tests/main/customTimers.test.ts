@@ -52,12 +52,13 @@ import {
   _resetCustomTimersForTest,
   deleteCustomTimer,
   getCustomTimers,
+  getCustomTimersSnapshot,
   initCustomTimers,
   saveCustomTimer,
   setCustomTimerEnabled,
   testCustomTimer,
 } from "../../services/customTimers";
-import type { DispatchReach } from "../../config/shared/notifications";
+import { NOTIFICATION_BODY_MAX_CHARS, type DispatchReach } from "../../config/shared/notifications";
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -208,9 +209,32 @@ describe("dueCustomTimers", () => {
       notes: "n".repeat(300),
     }));
     const { body } = combinedTimerNotification(timers);
-    expect(body.length).toBeLessThanOrEqual(1800);
+    expect(body.length).toBeLessThanOrEqual(NOTIFICATION_BODY_MAX_CHARS);
     expect(body).toMatch(/\nand \d+ more$/);
     expect(body).not.toContain("nnn");
+  });
+
+  it("fits the combined body in what the notification history keeps, names intact", () => {
+    const timers = Array.from({ length: 50 }, (_, i) => ({
+      name: `Timer ${i} ${"N".repeat(20)}`,
+      notes: `notes for ${i} ${"n".repeat(60)}`,
+    }));
+    const { body } = combinedTimerNotification(timers);
+    expect(NOTIFICATION_BODY_MAX_CHARS).toBe(500);
+    expect(body.length).toBeLessThanOrEqual(NOTIFICATION_BODY_MAX_CHARS);
+    const lines = body.split("\n");
+    const more = lines.pop()!;
+    const hidden = Number(/^and (\d+) more$/.exec(more)?.[1]);
+    expect(hidden).toBeGreaterThan(0);
+    expect(lines).toHaveLength(timers.length - hidden);
+    lines.forEach((line, i) => expect(line).toBe(timers[i].name));
+  });
+
+  it("keeps notes while the whole list fits the history limit", () => {
+    const timers = Array.from({ length: 4 }, (_, i) => ({ name: `T${i}`, notes: `note ${i}` }));
+    expect(combinedTimerNotification(timers).body).toBe(
+      "T0 - note 0\nT1 - note 1\nT2 - note 2\nT3 - note 3",
+    );
   });
 
   it("uses the notes as the notification body", () => {
@@ -304,7 +328,7 @@ describe("custom timer service", () => {
   });
 
   it("loads saved timers and never rings for a ring that passed before launch", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 16, 0, 5));
     expect(getCustomTimers()).toEqual([timer()]);
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 20));
@@ -312,7 +336,10 @@ describe("custom timer service", () => {
   });
 
   it("rings when a ring comes round, once", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer({ notes: "Spend Voca" })] }));
+    fs.writeFileSync(
+      storeFile(),
+      JSON.stringify({ schemaVersion: 1, timers: [timer({ notes: "Spend Voca" })] }),
+    );
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 20));
@@ -333,7 +360,7 @@ describe("custom timer service", () => {
   });
 
   it("ignores a clock set backwards", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 17));
     _checkForTest(Date.UTC(2026, 11, 14, 12));
     _checkForTest(Date.UTC(2026, 11, 14, 12, 0, 15));
@@ -341,14 +368,14 @@ describe("custom timer service", () => {
   });
 
   it("sends a test notification on request", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
     expect(testCustomTimer("abcd1234")).toBe("sent");
     expect(notify).toHaveBeenCalledWith("Loid Voca", "Your timer is up.");
   });
 
   it("does not notify for a test the routing would drop, and says why", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
     reach.mockReturnValue("gameGated");
     expect(testCustomTimer("abcd1234")).toBe("gameGated");
@@ -367,7 +394,7 @@ describe("custom timer service", () => {
   });
 
   it("keeps the file when it cannot be read, by copying it aside before the next save", () => {
-    const original = JSON.stringify({ timers: [timer()] });
+    const original = JSON.stringify({ schemaVersion: 1, timers: [timer()] });
     fs.writeFileSync(storeFile(), original);
     failReadsOfStore();
     initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
@@ -377,7 +404,7 @@ describe("custom timer service", () => {
   });
 
   it("refuses every change when an unreadable file cannot be copied aside", () => {
-    const original = JSON.stringify({ timers: [timer()] });
+    const original = JSON.stringify({ schemaVersion: 1, timers: [timer()] });
     fs.writeFileSync(storeFile(), original);
     const readSpy = failReadsOfStore();
     vi.spyOn(fs, "copyFileSync").mockImplementation(() => {
@@ -433,7 +460,7 @@ describe("custom timer service", () => {
   });
 
   it("rings a timer once for a ring the clock crossed twice", () => {
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
     expect(notify).toHaveBeenCalledTimes(1);
@@ -465,7 +492,7 @@ describe("custom timer service", () => {
 
   it("still rings a ring that fell before a rename but after the last sweep", () => {
     vi.useFakeTimers();
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     // 16:00 passed; at 16:00:08 the player renames the timer before the 16:00:15 sweep.
     vi.setSystemTime(Date.UTC(2026, 11, 14, 16, 0, 8));
@@ -476,7 +503,7 @@ describe("custom timer service", () => {
 
   it("does not ring for a ring a changed schedule skipped over", () => {
     vi.useFakeTimers();
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer()] }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers: [timer()] }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     vi.setSystemTime(Date.UTC(2026, 11, 14, 16, 0, 8));
     saveCustomTimer({ ...timer(), schedule: { kind: "interval", hours: 8, anchorMs: 0 } });
@@ -486,7 +513,10 @@ describe("custom timer service", () => {
 
   it("restarts the count when a timer is switched back on", () => {
     vi.useFakeTimers();
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers: [timer({ enabled: false })] }));
+    fs.writeFileSync(
+      storeFile(),
+      JSON.stringify({ schemaVersion: 1, timers: [timer({ enabled: false })] }),
+    );
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     vi.setSystemTime(Date.UTC(2026, 11, 14, 16, 0, 8));
     setCustomTimerEnabled("abcd1234", true);
@@ -495,23 +525,26 @@ describe("custom timer service", () => {
   });
 
   it("sends one combined notification when many timers ring in the same sweep", () => {
-    const timers = Array.from({ length: 25 }, (_, i) =>
+    const timers = Array.from({ length: 12 }, (_, i) =>
       timer({ id: `many${1000 + i}`, name: `Timer number ${i}`, notes: i % 2 ? `note ${i}` : "" }),
     );
-    fs.writeFileSync(storeFile(), JSON.stringify({ timers }));
+    fs.writeFileSync(storeFile(), JSON.stringify({ schemaVersion: 1, timers }));
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
     expect(notify).toHaveBeenCalledTimes(1);
     const [title, body] = notify.mock.calls[0];
-    expect(title).toBe("25 timers are up");
-    for (let i = 0; i < 25; i += 1) expect(body).toContain(`Timer number ${i}`);
+    expect(title).toBe("12 timers are up");
+    for (let i = 0; i < 12; i += 1) expect(body).toContain(`Timer number ${i}`);
     expect(body).toContain("Timer number 1 - note 1");
   });
 
   it("keeps the player's words out of the log", () => {
     fs.writeFileSync(
       storeFile(),
-      JSON.stringify({ timers: [timer({ name: "Secret Name", notes: "Secret notes" })] }),
+      JSON.stringify({
+        schemaVersion: 1,
+        timers: [timer({ name: "Secret Name", notes: "Secret notes" })],
+      }),
     );
     initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
     _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
@@ -534,6 +567,7 @@ describe("custom timer service", () => {
     fs.writeFileSync(
       storeFile(),
       JSON.stringify({
+        schemaVersion: 1,
         timers: [
           {
             ...timer({ id: "bad00001" }),
@@ -545,5 +579,176 @@ describe("custom timer service", () => {
     );
     initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
     expect(getCustomTimers()).toEqual([timer()]);
+  });
+  describe("saves from an editor opened earlier", () => {
+    const anchor = Date.UTC(2026, 11, 14, 0, 0, 7, 321);
+    const interval = (anchorMs: number) => ({ kind: "interval" as const, hours: 23, anchorMs });
+    /** What an editor holds when opened on the stored timer. */
+    const opened = (t: CustomTimer) => ({ name: t.name, notes: t.notes, schedule: t.schedule });
+
+    function seedOne(): CustomTimer {
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      return saveCustomTimer({
+        name: "Forma",
+        notes: "claim it",
+        schedule: interval(anchor),
+      })![0];
+    }
+
+    it("keeps a restarted anchor when the editor only changed the name", () => {
+      const original = seedOne();
+      const base = opened(original);
+      // The row's restart button commits a new anchor while the editor is open.
+      const restarted = interval(anchor + 5 * HOUR);
+      saveCustomTimer({ ...original, schedule: restarted });
+      const saved = saveCustomTimer(
+        { ...original, name: "Forma (2nd)", schedule: original.schedule },
+        base,
+      );
+      expect(saved![0]).toMatchObject({ name: "Forma (2nd)", schedule: restarted });
+    });
+
+    it("keeps notes edited elsewhere when a stale editor saved only the name", () => {
+      const original = seedOne();
+      const base = opened(original);
+      saveCustomTimer({ ...original, notes: "claim it, then rebuild" });
+      const saved = saveCustomTimer({ ...original, name: "Forma (2nd)" }, base);
+      expect(saved![0]).toMatchObject({ name: "Forma (2nd)", notes: "claim it, then rebuild" });
+    });
+
+    it("takes the schedule from the editor when the player changed it there", () => {
+      const original = seedOne();
+      const base = opened(original);
+      saveCustomTimer({ ...original, name: "Renamed elsewhere" });
+      const changed = interval(anchor + HOUR);
+      const saved = saveCustomTimer({ ...original, schedule: changed }, base);
+      expect(saved![0]).toMatchObject({ name: "Renamed elsewhere", schedule: changed });
+    });
+
+    it("refuses a base that does not parse, and a draft with no base replaces as before", () => {
+      const original = seedOne();
+      const draft = { ...original, name: "Forma (2nd)" };
+      expect(saveCustomTimer(draft, { name: "", schedule: original.schedule })).toBeNull();
+      expect(saveCustomTimer(draft, { name: "Forma", schedule: { kind: "daily" } })).toBeNull();
+      expect(saveCustomTimer(draft, null)).toBeNull();
+      expect(saveCustomTimer(draft, "nope")).toBeNull();
+      expect(getCustomTimers()[0].name).toBe("Forma");
+      expect(saveCustomTimer(draft)![0].name).toBe("Forma (2nd)");
+    });
+  });
+
+  describe("a timer file that was not read in full", () => {
+    const original = (): string => JSON.stringify({ schemaVersion: 1, timers: [timer()] }, null, 2);
+
+    it("copies a file from a newer version aside before the first save, and says so", () => {
+      const raw = JSON.stringify({ schemaVersion: 2, timers: [timer()], extra: { x: 1 } });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [timer()], store: "recovered" });
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+      expect(saveCustomTimer({ name: "Fresh", schedule: daily(0) })).toHaveLength(2);
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+    });
+
+    it("copies a file aside when one entry in it is malformed, keeping the others", () => {
+      const raw = JSON.stringify({
+        schemaVersion: 1,
+        timers: [timer(), { ...timer({ id: "efgh5678" }), schedule: { kind: "daily" } }],
+      });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [timer()], store: "recovered" });
+      expect(saveCustomTimer({ name: "Fresh", schedule: daily(0) })).toHaveLength(2);
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+    });
+
+    it("copies a file aside when entries were dropped for a repeated id or the cap", () => {
+      const raw = JSON.stringify({ schemaVersion: 1, timers: [timer(), timer()] });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("recovered");
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+    });
+
+    it("copies a file aside that carries no version, since this writer always set one", () => {
+      const raw = JSON.stringify({ timers: [timer()] });
+      fs.writeFileSync(storeFile(), raw);
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("recovered");
+      expect(backups().map((file) => fs.readFileSync(file, "utf8"))).toEqual([raw]);
+    });
+
+    it("leaves a sound current file alone", () => {
+      fs.writeFileSync(storeFile(), original());
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [timer()], store: "ok" });
+      saveCustomTimer({ name: "Fresh", schedule: daily(0) });
+      expect(backups()).toEqual([]);
+    });
+
+    it("reports a corrupt file as recovered, an uncopyable one as locked, a fresh start as ok", () => {
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [], store: "ok" });
+
+      _resetCustomTimersForTest();
+      fs.writeFileSync(storeFile(), "{not json");
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [], store: "recovered" });
+
+      _resetCustomTimersForTest();
+      vi.spyOn(fs, "copyFileSync").mockImplementation(() => {
+        throw new Error("copy blocked");
+      });
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("locked");
+    });
+
+    it("locks writes but still lists the readable timers when a newer file cannot be copied", () => {
+      const raw = JSON.stringify({ schemaVersion: 2, timers: [timer()] });
+      fs.writeFileSync(storeFile(), raw);
+      vi.spyOn(fs, "copyFileSync").mockImplementation(() => {
+        throw new Error("copy blocked");
+      });
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot()).toEqual({ timers: [timer()], store: "locked" });
+      expect(saveCustomTimer({ name: "Fresh", schedule: daily(0) })).toBeNull();
+      expect(fs.readFileSync(storeFile(), "utf8")).toBe(raw);
+    });
+
+    it("keeps what the parser says about the file out of the log", () => {
+      // The parser quotes the start of a text it cannot read in its message.
+      fs.writeFileSync(storeFile(), "Secret77 is not json");
+      initCustomTimers({ notify, broadcast, reach }, MON_1030_UTC);
+      expect(getCustomTimersSnapshot().store).toBe("recovered");
+      expect(logged.lines.length).toBeGreaterThan(0);
+      expect(logged.lines.join("\n")).not.toContain("Secret77");
+    });
+  });
+
+  it("rings a rescheduled timer whose ring falls before a ring delivered before the clock went back", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 15, 59, 50));
+    initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
+    const saved = saveCustomTimer({ name: "Dinner", schedule: daily(16 * 60) })![0];
+    _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
+    expect(notify).toHaveBeenCalledTimes(1);
+    // The clock is set back half an hour, and the timer moved to 15:45.
+    _checkForTest(Date.UTC(2026, 11, 14, 15, 30));
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 15, 30));
+    saveCustomTimer({ ...saved, schedule: daily(15 * 60 + 45) });
+    _checkForTest(Date.UTC(2026, 11, 14, 15, 45, 5));
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("still suppresses a repeated ring after an edit that left the schedule alone", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 15, 59, 50));
+    initCustomTimers({ notify, broadcast, reach }, Date.UTC(2026, 11, 14, 15, 59, 50));
+    const saved = saveCustomTimer({ name: "Dinner", schedule: daily(16 * 60) })![0];
+    _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
+    _checkForTest(Date.UTC(2026, 11, 14, 15, 30));
+    saveCustomTimer({ ...saved, name: "Supper" });
+    _checkForTest(Date.UTC(2026, 11, 14, 16, 0, 5));
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 });

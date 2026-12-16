@@ -3,6 +3,7 @@
  * enabled timer when its schedule comes round; the World view lists them with a
  * countdown. The schedule maths lives here so both sides agree on "next".
  */
+import { NOTIFICATION_BODY_MAX_CHARS } from "./notifications";
 
 /** Every N hours, counted from a fixed starting moment. */
 interface IntervalSchedule {
@@ -47,9 +48,28 @@ export interface CustomTimerDraft {
   schedule: TimerSchedule;
 }
 
-/** How a test notification went: sent, held back by the player's routing or the
- *  "only while Warframe is running" gate, or the timer no longer exists. */
-export type TestCustomTimerResult = "sent" | "notRouted" | "gameGated" | "missing";
+/** The fields a player edits: what the editor holds a copy of while it is open. */
+export interface CustomTimerBase {
+  name: string;
+  notes: string;
+  schedule: TimerSchedule;
+}
+
+/** How a test notification went: sent, held back by the player's routing, the
+ *  "only while Warframe is running" gate or a system with no desktop
+ *  notifications, or the timer no longer exists. */
+export type TestCustomTimerResult = "sent" | "notRouted" | "gameGated" | "unsupported" | "missing";
+
+/** How the timer file fared when it was read: "recovered" when the file could
+ *  not be read in full (a copy of it was kept next to it), "locked" when it could
+ *  not be read or copied aside, so nothing may replace it this session. */
+export type CustomTimerStoreState = "ok" | "recovered" | "locked";
+
+/** What the renderer gets when it opens the section. */
+export interface CustomTimersSnapshot {
+  timers: CustomTimer[];
+  store: CustomTimerStoreState;
+}
 
 export const MAX_CUSTOM_TIMERS = 50;
 export const MAX_TIMER_NAME_LENGTH = 60;
@@ -111,6 +131,17 @@ export function parseTimerDraft(
     enabled: raw.enabled !== false,
     schedule,
   };
+}
+
+/** The copy an editor was opened from; null when it does not parse, so a
+ *  malformed request cannot skip the checks a draft gets. */
+export function parseTimerBase(value: unknown): CustomTimerBase | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const schedule = normaliseSchedule(raw.schedule);
+  const name = cleanText(raw.name, MAX_TIMER_NAME_LENGTH);
+  if (!schedule || !name) return null;
+  return { name, notes: cleanText(raw.notes, MAX_TIMER_NOTES_LENGTH), schedule };
 }
 
 /** Saved timers are user data from disk: keep the well-formed ones, one per id. */
@@ -191,8 +222,6 @@ export function customTimerBody(timer: Pick<CustomTimer, "notes">): string {
 
 /** Per-timer notes kept in a combined notification; the full text is on the timer. */
 const COMBINED_NOTES_CHARS = 80;
-/** Under Discord's 2000 characters, the tightest limit a route applies. */
-const COMBINED_BODY_CHARS = 1800;
 /** Room kept for the "and N more" line. */
 const COMBINED_MORE_CHARS = 24;
 
@@ -215,12 +244,12 @@ export function combinedTimerNotification(
     const notes = clip(timer.notes.replace(/\s+/g, " ").trim(), COMBINED_NOTES_CHARS);
     return notes ? `${timer.name} - ${notes}` : timer.name;
   });
-  let lines = withNotes.join("\n").length <= COMBINED_BODY_CHARS ? withNotes : names;
-  if (lines.join("\n").length > COMBINED_BODY_CHARS) {
+  let lines = withNotes.join("\n").length <= NOTIFICATION_BODY_MAX_CHARS ? withNotes : names;
+  if (lines.join("\n").length > NOTIFICATION_BODY_MAX_CHARS) {
     const kept: string[] = [];
     let used = 0;
     for (const line of lines) {
-      if (used + line.length + 1 > COMBINED_BODY_CHARS - COMBINED_MORE_CHARS) break;
+      if (used + line.length + 1 > NOTIFICATION_BODY_MAX_CHARS - COMBINED_MORE_CHARS) break;
       kept.push(line);
       used += line.length + 1;
     }

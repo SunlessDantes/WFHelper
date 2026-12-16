@@ -145,7 +145,7 @@ function buildNotificationSnapshot(state: unknown) {
   };
 }
 
-function canSendNotifications(): boolean {
+export function canSendNotifications(): boolean {
   if (process.platform === "win32") return true;
   if (!notificationCtor) {
     notificationCtor = electronModule.Notification;

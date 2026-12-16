@@ -606,14 +606,18 @@ function configuredWebhookChannels(): WebhookChannel[] {
 
 /** What a dispatch for `source` would do right now, using the same routing and
  *  gate `dispatch` applies: "delivers" when the desktop toast or a configured
- *  webhook would get it, "gameGated" when only the game gate stops the toast
+ *  webhook would get it, "unsupported" when the toast is routed but the system
+ *  cannot show one (`nativeSupported`, the test the sender itself makes) and no
+ *  webhook would carry it, "gameGated" when only the game gate stops the toast
  *  and no webhook would carry it, "notRouted" when the player's routing leaves
  *  it nowhere to go. */
-export function dispatchReach(source: NotificationSource): DispatchReach {
+export function dispatchReach(source: NotificationSource, nativeSupported: boolean): DispatchReach {
   const routes = routesFor(source);
   const webhook = routes.webhook && configuredWebhookChannels().length > 0;
   if (webhook) return "delivers";
   if (!routes.native) return "notRouted";
+  // The toast is silently skipped on a system without desktop notifications.
+  if (!nativeSupported) return "unsupported";
   return nativeGateClosed() ? "gameGated" : "delivers";
 }
 

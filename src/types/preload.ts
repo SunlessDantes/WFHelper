@@ -345,6 +345,7 @@ export interface PreloadAPI {
   getCustomTimers: () => Promise<IpcInvokeMap["getCustomTimers"]["return"]>;
   saveCustomTimer: (
     draft: IpcInvokeMap["saveCustomTimer"]["args"][0],
+    base?: IpcInvokeMap["saveCustomTimer"]["args"][1],
   ) => Promise<IpcInvokeMap["saveCustomTimer"]["return"]>;
   setCustomTimerEnabled: (
     id: IpcInvokeMap["setCustomTimerEnabled"]["args"][0],

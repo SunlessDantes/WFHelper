@@ -86,7 +86,9 @@ export type { InventorySource } from "../../config/shared/inventorySource.js";
 import type { BountyAlertChange } from "../../config/shared/bountyAlerts.js";
 import type {
   CustomTimer,
+  CustomTimerBase,
   CustomTimerDraft,
+  CustomTimersSnapshot,
   TestCustomTimerResult,
 } from "../../config/shared/customTimers.js";
 export type { BountyAlert } from "../../config/shared/bountyAlerts.js";
@@ -840,10 +842,11 @@ export interface IpcInvokeMap {
   };
   getCustomTimers: {
     args: [];
-    return: CustomTimer[];
+    return: CustomTimersSnapshot;
   };
   saveCustomTimer: {
-    args: [draft: CustomTimerDraft];
+    /** `base` is the copy the editor was opened from; see saveCustomTimer in main. */
+    args: [draft: CustomTimerDraft, base?: CustomTimerBase];
     return: CustomTimer[] | null;
   };
   setCustomTimerEnabled: {
