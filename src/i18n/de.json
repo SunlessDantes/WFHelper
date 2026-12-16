@@ -2543,6 +2543,8 @@
   "syndicates.hours": "Wechselt alle {hours} Stunden",
   "syndicates.nextRotation": "Nächster Wechsel in {time}",
   "syndicates.possibleStock": "Mögliches Sortiment",
+  "syndicates.vendorFullList": "Hier steht alles, was {vendor} anbieten kann, nicht das heutige Sortiment. Das Spiel veröffentlicht das aktuelle Sortiment nicht, sieh also im Spiel nach.",
+  "syndicates.untimedCycle": "Kein Countdown: Das Spiel veröffentlicht nicht, wann dieser Zyklus begonnen hat.",
   "syndicates.perWeek": "Davon werden jede Woche {count} angeboten",
   "syndicates.perCycle": "Davon werden pro Zyklus {count} angeboten",
   "syndicates.howToEarn": "So erhältst du Ansehen",

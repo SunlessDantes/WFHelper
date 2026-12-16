@@ -2414,6 +2414,8 @@
   "syndicates.hours": "Rota cada {hours} horas",
   "syndicates.nextRotation": "Próxima rotación en {time}",
   "syndicates.possibleStock": "Inventario posible",
+  "syndicates.vendorFullList": "Aquí aparece todo lo que {vendor} puede ofrecer, no lo que vende hoy. El juego no publica el inventario actual, así que compruébalo en el juego.",
+  "syndicates.untimedCycle": "Sin cuenta atrás: el juego no publica cuándo empezó este ciclo.",
   "syndicates.perWeek": "Se ofrecen {count} de estos cada semana",
   "syndicates.perCycle": "Se ofrecen {count} de estos cada ciclo",
   "syndicates.howToEarn": "Cómo ganar reputación",

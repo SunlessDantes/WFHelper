@@ -2542,6 +2542,8 @@
   "syndicates.hours": "每 {hours} 小时轮换",
   "syndicates.nextRotation": "距下次轮换还有 {time}",
   "syndicates.possibleStock": "可能出售的物品",
+  "syndicates.vendorFullList": "这里列出 {vendor} 可能出售的全部物品，而不是今天的在售物品。游戏不公开商人的当前库存，请在游戏中查看。",
+  "syndicates.untimedCycle": "无倒计时：游戏未公开此周期的开始时间。",
   "syndicates.perWeek": "每周提供其中 {count} 件",
   "syndicates.perCycle": "每个周期提供其中 {count} 件",
   "syndicates.howToEarn": "如何获得声望",
