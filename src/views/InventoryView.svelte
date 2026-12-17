@@ -75,7 +75,7 @@
     parseModFilters,
     type ModCollectionFilters,
   } from "../lib/inventory/modCollection.js";
-  import { createMissingEquipmentSelector } from "../lib/inventory/unownedItems.js";
+  import { createMissingItemsSelector } from "../lib/inventory/unownedItems.js";
   import { parseResources } from "../lib/inventory.js";
   import {
     EQUIPMENT_CATEGORY_LABEL_KEYS,
@@ -531,7 +531,7 @@
           orderedSubtypes,
         )
       : [];
-  const missingEquipmentFor = createMissingEquipmentSelector();
+  const missingItemsFor = createMissingItemsSelector();
   $: showsModCollection = filter === "mods";
   $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
   // Without a loaded inventory the whole catalog would read as missing.
@@ -541,9 +541,10 @@
     : [];
   $: missingItems = showsModCollection
     ? missingModItems
-    : missingEquipmentFor($masteryData?.items, $parsedItems, {
+    : missingItemsFor($masteryData?.items, $parsedItems, {
         tab: filter,
         enabled: $showUnownedInventory,
+        itemDb: $itemDb,
         inventoryLoaded,
         hideFounder: $hideFounderMasteryItems,
       });

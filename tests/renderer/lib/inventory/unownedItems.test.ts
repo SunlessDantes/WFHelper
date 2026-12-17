@@ -1,6 +1,6 @@
 ﻿import { describe, expect, it } from "vitest";
 import { isUnownedRow } from "../../../../src/lib/inventory/modCollection.js";
-import { createMissingEquipmentSelector } from "../../../../src/lib/inventory/unownedItems.js";
+import { createMissingItemsSelector } from "../../../../src/lib/inventory/unownedItems.js";
 import { computeInventoryValueTotals } from "../../../../src/lib/inventory/valueTotals.js";
 import {
   buildBaseInventoryItems,
@@ -12,6 +12,7 @@ import type { ParsedItem } from "../../../../src/types/inventory.js";
 
 const options = {
   tab: "equipment",
+  itemDb: {},
   enabled: true,
   inventoryLoaded: true,
   hideFounder: false,
@@ -28,7 +29,7 @@ function gear(name: string, overrides: Partial<ParsedItem> = {}): ParsedItem {
 
 describe("missing equipment", () => {
   it("waits for inventory and only adds rows on Equipment when enabled", () => {
-    const select = createMissingEquipmentSelector();
+    const select = createMissingItemsSelector();
     const items = [gear("Ash")];
     expect(select(items, [], { ...options, enabled: false })).toEqual([]);
     expect(select(items, [], { ...options, inventoryLoaded: false })).toEqual([]);
@@ -53,7 +54,7 @@ describe("missing equipment", () => {
       gear("Alias", { displayName: "localized" }),
       gear("Mag", { amount: 0, inventoryGroup: "incomplete_sets" }),
     ];
-    expect(createMissingEquipmentSelector()(items, owned, options).map((row) => row.name)).toEqual([
+    expect(createMissingItemsSelector()(items, owned, options).map((row) => row.name)).toEqual([
       "Mag",
     ]);
   });
@@ -81,7 +82,7 @@ describe("missing equipment", () => {
         uniqueName: "/Lotus/Pets/ZanukaPets/ZanukaPetMeleeWeaponPS",
       }),
     ];
-    const rows = createMissingEquipmentSelector()(items, [], options);
+    const rows = createMissingItemsSelector()(items, [], options);
     expect(rows.map((row) => row.name)).toEqual(["Kubrow", "Akaten"]);
     expect(rows[0]).toMatchObject({
       inventoryGroup: "equipment",
@@ -91,7 +92,7 @@ describe("missing equipment", () => {
   });
 
   it("caches by catalog, inventory and Founder preference", () => {
-    const select = createMissingEquipmentSelector();
+    const select = createMissingItemsSelector();
     const items = ["Excalibur Prime", "Skana Prime", "Lato Prime", "Ash"].map((name) => gear(name));
     const owned: ParsedItem[] = [];
     const rows = select(items, owned, options);
@@ -113,7 +114,7 @@ describe("missing equipment", () => {
       tradable: true,
       imageUrl: "ash.png",
     });
-    const rows = createMissingEquipmentSelector()([sold], [], options);
+    const rows = createMissingItemsSelector()([sold], [], options);
     const base = buildBaseInventoryItems(rows, "equipment", {}, {}, {});
     expect(base[0]).toMatchObject({
       internalName: "/Lotus/Ash Prime#missing",
@@ -150,5 +151,101 @@ describe("missing equipment", () => {
       platinum: 0,
       unpriced: 0,
     });
+  });
+});
+
+describe("missing arcanes", () => {
+  const arcane = { name: "Arcane Grace", category: "Arcanes" };
+  const enabled = { ...options, tab: "arcanes", itemDb: { grace: arcane } } as const;
+
+  it("requires loaded inventory and the enabled Arcanes tab, independently of mastery", () => {
+    const select = createMissingItemsSelector();
+    expect(select(undefined, [], { ...enabled, enabled: false })).toEqual([]);
+    expect(select(undefined, [], { ...enabled, inventoryLoaded: false })).toEqual([]);
+    for (const tab of ["everything", "equipment", "pets", "mods"] as const) {
+      expect(select([], [], { ...enabled, tab })).toEqual([]);
+    }
+    expect(select(undefined, [], enabled)).toHaveLength(1);
+  });
+
+  it("matches ranked keys, unique names and names across catalog aliases", () => {
+    const itemDb = {
+      grace: arcane,
+      alias: { ...arcane, category: "Arcane" },
+      fury: { ...arcane, name: "Arcane Fury" },
+      aegis: { ...arcane, name: "Arcane Aegis" },
+      strike: { ...arcane, name: "Arcane Strike" },
+    };
+    const owned = [
+      gear("Renamed", { internalName: "grace#r2m5" }),
+      gear("Other", { uniqueName: "fury" }),
+      gear(" ARCANE AEGIS "),
+      gear("Arcane Strike", { amount: 0 }),
+    ];
+    const rows = createMissingItemsSelector()(undefined, owned, { ...enabled, itemDb });
+    expect(rows.map((row) => row.name)).toEqual(["Arcane Strike"]);
+  });
+
+  it("keeps the first same-name entry and carries its missing key and art into the tab", () => {
+    const itemDb = {
+      wfcd: { ...arcane, imageUrl: "grace.png", tradable: true },
+      de: { category: "Arcane", name: " arcane GRACE " },
+      overlay: { category: "Arcane", name: "Arcane Fury" },
+    };
+    const rows = createMissingItemsSelector()(undefined, [], { ...enabled, itemDb });
+    expect(rows.map((row) => row.uniqueName)).toEqual(["wfcd", "overlay"]);
+    const base = buildBaseInventoryItems(rows, "arcanes", {}, {}, {});
+    expect(base).toHaveLength(2);
+    expect(base[0]).toMatchObject({
+      internalName: "wfcd#missing",
+      inventoryGroup: "arcanes",
+      category: "arcanes",
+      categoryLabel: "Arcane",
+      amount: 0,
+      imageUrl: "grace.png",
+      tradable: true,
+      rank: 0,
+      maxRank: 5,
+    });
+    expect(isUnownedRow(base[0])).toBe(true);
+  });
+
+  it("keeps the collectible when Listener entries share its name", () => {
+    const steadfast = { ...arcane, name: "Arcane Steadfast" };
+    const itemDb = {
+      "/Lotus/ArcaneSteadfastFirstListener": steadfast,
+      "/Lotus/ArcaneSteadfast": steadfast,
+      "/Lotus/ArcaneSteadfastSecondListener": steadfast,
+    };
+    const rows = createMissingItemsSelector()(undefined, [], { ...enabled, itemDb });
+    expect(rows.map((row) => row.uniqueName)).toEqual(["/Lotus/ArcaneSteadfast"]);
+  });
+
+  it("drops non-collectible, Conclave, test and placeholder entries", () => {
+    const itemDb = {
+      competitive: { ...arcane, isPvp: true },
+      fallback: { ...arcane, nameIsFallback: true as const },
+      component: { ...arcane, isBuildComponent: true },
+      "/Lotus/Conclave/Grace": arcane,
+      "/Lotus/PvP/Grace": arcane,
+      "/Lotus/ArcaneTest": arcane,
+      placeholder: { ...arcane, name: "Placeholder" },
+      focus: { ...arcane, type: "Focus Way" },
+      mod: { ...arcane, category: "Mods" },
+      blank: { ...arcane, name: " " },
+      "/Lotus/DuplicateStatusOnKnock": { ...arcane, name: "Melee Afflictions" },
+    };
+    const rows = createMissingItemsSelector()(undefined, [], { ...enabled, itemDb });
+    expect(rows.map((row) => row.name)).toEqual(["Melee Afflictions"]);
+  });
+
+  it("caches by database and inventory identity alone", () => {
+    const select = createMissingItemsSelector();
+    const owned: ParsedItem[] = [];
+    const rows = select(undefined, owned, enabled);
+    expect(select([], owned, { ...enabled, hideFounder: true })).toBe(rows);
+    expect(select(undefined, owned, { ...enabled, itemDb: {} })).toEqual([]);
+    expect(select(undefined, owned, enabled)).toHaveLength(1);
+    expect(select(undefined, [gear(arcane.name)], enabled)).toEqual([]);
   });
 });
