@@ -11,7 +11,7 @@ import {
 
 export type ModOwnership = "owned" | "all" | "missing";
 
-const MISSING_SUFFIX = "#missing";
+export const MISSING_SUFFIX = "#missing";
 
 export interface ModCollectionFilters {
   ownership: ModOwnership;

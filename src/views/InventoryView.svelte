@@ -75,6 +75,7 @@
     parseModFilters,
     type ModCollectionFilters,
   } from "../lib/inventory/modCollection.js";
+  import { createMissingEquipmentSelector } from "../lib/inventory/unownedItems.js";
   import { parseResources } from "../lib/inventory.js";
   import {
     EQUIPMENT_CATEGORY_LABEL_KEYS,
@@ -118,7 +119,12 @@
   import { devMode, placeholderIcons } from "../stores/devMode.js";
   import { sharedFilters, updateSharedFilters } from "../stores/filters.js";
   import { inventoryViewMode } from "../stores/inventoryViewMode.js";
-  import { inventoryValueAllTradables, inventoryValueMinPlatinum } from "../stores/preferences.js";
+  import {
+    hideFounderMasteryItems,
+    inventoryValueAllTradables,
+    inventoryValueMinPlatinum,
+    showUnownedInventory,
+  } from "../stores/preferences.js";
   import { activeItem, activeRelic } from "../stores/modals.js";
   import { inventorySafetyContext, inventorySafetyVerdicts } from "../stores/inventorySafety.js";
   import {
@@ -525,19 +531,27 @@
           orderedSubtypes,
         )
       : [];
-  // The Mods tab can list the cards the account lacks; nothing else builds them.
+  const missingEquipmentFor = createMissingEquipmentSelector();
   $: showsModCollection = filter === "mods";
   $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
-  // Unowned means nothing until an inventory is loaded, or every mod would be missing.
+  // Without a loaded inventory the whole catalog would read as missing.
   $: inventoryLoaded = $inventoryData != null;
   $: missingModItems = showsModCollection
     ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
     : [];
-  $: missingModBaseItems =
-    missingModItems.length > 0
+  $: missingItems = showsModCollection
+    ? missingModItems
+    : missingEquipmentFor($masteryData?.items, $parsedItems, {
+        tab: filter,
+        enabled: $showUnownedInventory,
+        inventoryLoaded,
+        hideFounder: $hideFounderMasteryItems,
+      });
+  $: missingBaseItems =
+    missingItems.length > 0
       ? buildBaseInventoryItems(
-          missingModItems,
-          "mods",
+          missingItems,
+          filter,
           $wfmItems,
           orderedNames,
           orderedSlugs,
@@ -583,7 +597,7 @@
         orderedSubtypes,
       ),
       ...incompleteSetBaseItems,
-      ...missingModBaseItems,
+      ...missingBaseItems,
     ],
     filter,
     enabledEverythingSources,
