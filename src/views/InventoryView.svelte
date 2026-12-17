@@ -82,7 +82,12 @@
     EQUIPMENT_CATEGORY_ORDER,
     classifyForFoundry,
   } from "../lib/inventory/foundryResources.js";
-  import { applySharedFiltersAndSort, compareNames, matchesSearch } from "../lib/filters.js";
+  import {
+    applySharedFiltersAndSort,
+    compareNames,
+    effectiveInventoryFilters,
+    matchesSearch,
+  } from "../lib/filters.js";
   import { itemLabel } from "../lib/itemLabel.js";
   import { buildDetailKeys } from "../lib/inventory/detailKeys.js";
   import { setRootOf } from "../lib/inventory/fullSets.js";
@@ -650,7 +655,8 @@
     partMastery,
     $inventorySafetyVerdicts,
   );
-  $: sortedTabItems = applySharedFiltersAndSort(masteredTabItems, $inventoryFilters);
+  $: effectiveFilters = effectiveInventoryFilters($inventoryFilters, $showUnownedInventory);
+  $: sortedTabItems = applySharedFiltersAndSort(masteredTabItems, effectiveFilters);
   $: filtered =
     filter === "full_sets" && hiddenSetCategories.length > 0
       ? sortedTabItems.filter((item) => enabledSetCategories.has(setCategoryFor(item, $itemDb)))
@@ -762,11 +768,12 @@
     if (state.favorite !== "all") active++;
     if (state.equipped !== "all") active++;
     if (state.leveledUp !== "all") active++;
+    if (state.owned !== "all") active++;
     if (state.minimumPlatinum > 0) active++;
     if (state.minimumAmount > 0) active++;
     return active;
   }
-  $: activeAdvancedCount = countActiveAdvancedFilters($inventoryFilters);
+  $: activeAdvancedCount = countActiveAdvancedFilters(effectiveFilters);
   $: tabSortOptions = SORT_OPTIONS_BY_TAB[filter] ?? PRICED_SORT_OPTIONS;
   // A column header only sorts by a key this tab can compute; anything else
   // would silently fall back to a name sort, exactly like the sort dropdown.
