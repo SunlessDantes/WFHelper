@@ -8,7 +8,7 @@ import {
 } from "./electronTestHarness";
 
 const ASH = "/Lotus/Powersuits/Ninja/Ninja";
-const ASH_PRIME = "/Lotus/Powersuits/Ninja/NinjaPrime";
+const ASH_PRIME = "/Lotus/Powersuits/Ninja/AshPrime#missing";
 const inventory = { Suits: [{ ItemType: ASH, XP: 0 }] };
 
 type Page = ElectronTestHarness["page"];
