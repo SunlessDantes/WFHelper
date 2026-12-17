@@ -1,4 +1,5 @@
 ﻿import { describe, expect, it } from "vitest";
+import { buildDetailKeys } from "../../../../src/lib/inventory/detailKeys.js";
 import { isUnownedRow } from "../../../../src/lib/inventory/modCollection.js";
 import { createMissingItemsSelector } from "../../../../src/lib/inventory/unownedItems.js";
 import { computeInventoryValueTotals } from "../../../../src/lib/inventory/valueTotals.js";
@@ -28,6 +29,13 @@ function gear(name: string, overrides: Partial<ParsedItem> = {}): ParsedItem {
 }
 
 describe("missing equipment", () => {
+  it("provides detail keys for unowned equipment cards", () => {
+    const missing = createMissingItemsSelector()([gear("Ash Prime")], [], options);
+    const [card] = buildBaseInventoryItems(missing, "equipment", {}, {}, {});
+    expect(card.internalName).toBe("/Lotus/Ash Prime#missing");
+    expect(buildDetailKeys(missing).has(card.internalName)).toBe(true);
+  });
+
   it("waits for inventory and only adds rows on Equipment when enabled", () => {
     const select = createMissingItemsSelector();
     const items = [gear("Ash")];
@@ -223,7 +231,6 @@ describe("missing arcanes", () => {
 
   it("drops non-collectible, Conclave, test and placeholder entries", () => {
     const itemDb = {
-      competitive: { ...arcane, isPvp: true },
       fallback: { ...arcane, nameIsFallback: true as const },
       component: { ...arcane, isBuildComponent: true },
       "/Lotus/Conclave/Grace": arcane,
@@ -237,6 +244,15 @@ describe("missing arcanes", () => {
     };
     const rows = createMissingItemsSelector()(undefined, [], { ...enabled, itemDb });
     expect(rows.map((row) => row.name)).toEqual(["Melee Afflictions"]);
+  });
+
+  it("omits an arcane excluded from the Codex", () => {
+    const itemDb = {
+      grace: { ...arcane, excludeFromCodex: true as const },
+      fury: { ...arcane, name: "Arcane Fury" },
+    };
+    const rows = createMissingItemsSelector()(undefined, [], { ...enabled, itemDb });
+    expect(rows.map((row) => row.uniqueName)).toEqual(["fury"]);
   });
 
   it("caches by database and inventory identity alone", () => {

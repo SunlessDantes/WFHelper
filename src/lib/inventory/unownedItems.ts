@@ -98,14 +98,9 @@ function buildMissingArcanes(
     if (entry.category !== "Arcanes" && entry.category !== "Arcane") continue;
     const name = entry.name?.trim().toLowerCase();
     if (!uniqueName || !name || keys.has(uniqueName) || names.has(name)) continue;
-    if (
-      entry.nameIsFallback ||
-      entry.isBuildComponent ||
-      !isCollectionEntry({ type: entry.type })
-    ) {
+    if (entry.nameIsFallback || entry.isBuildComponent || !isCollectionEntry(entry)) {
       continue;
     }
-    if (entry.isPvp === true || entry.pvp === true || entry.isConclave === true) continue;
     const identity = `${uniqueName} ${entry.name} ${entry.type ?? ""}`;
     if (EXCLUDED_ARCANE.test(identity) || /Test(?:[A-Z]|\b)/.test(identity)) continue;
     // Arcane Steadfast's Listener entries share the collectible's name.

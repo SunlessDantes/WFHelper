@@ -341,9 +341,8 @@
     }
   }
 
-  // Missing mod cards open the same details modal, for their drop locations.
   $: detailKeys = buildDetailKeys(
-    missingModItems.length > 0 ? [...$parsedItems, ...missingModItems] : $parsedItems,
+    missingItems.length > 0 ? [...$parsedItems, ...missingItems] : $parsedItems,
   );
 
   function handleItemExpand(item: InventoryViewItem): void {
@@ -357,7 +356,7 @@
     const parsed =
       $parsedItems.find((entry) => entry.inventoryKey === cardKey) ??
       $parsedItems.find((entry) => entry.internalName === cardKey) ??
-      missingModItems.find((entry) => entry.inventoryKey === cardKey);
+      missingItems.find((entry) => entry.inventoryKey === cardKey);
     // Base items predate hydration - carry the slug so the modal prices by it.
     if (parsed) activeItem.set({ ...parsed, marketSlug: item.marketSlug });
   }
@@ -541,11 +540,8 @@
   $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
   // Without a loaded inventory the whole catalog would read as missing.
   $: inventoryLoaded = $inventoryData != null;
-  $: missingModItems = showsModCollection
-    ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
-    : [];
   $: missingItems = showsModCollection
-    ? missingModItems
+    ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
     : missingItemsFor($masteryData?.items, $parsedItems, {
         tab: filter,
         enabled: $showUnownedInventory,

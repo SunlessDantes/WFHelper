@@ -71,6 +71,16 @@ test.describe("Inventory unowned items", () => {
       await expect(prime.locator(".item-img-wrap")).not.toContainText(/x\d+/);
       await expect(page.locator(`[data-inventory-card="${ASH}"]`)).toContainText("x1");
 
+      await test.step("Open and close unowned Ash Prime details", async () => {
+        await prime.click();
+        const dialog = page.getByRole("dialog", { name: "Ash Prime", exact: true });
+        const detail = dialog.locator("[data-item-detail]");
+        await expect(detail).toBeVisible();
+        await expect(dialog.getByRole("heading", { name: "Ash Prime", exact: true })).toBeVisible();
+        await detail.locator(".detail-close").click();
+        await expect(dialog).toBeHidden();
+      });
+
       const search = page.locator(".view-sticky-filters .shared-filter-search input");
       await page.locator('[data-tour-tab="arcanes"]').click();
       await search.fill("Bellicose");
