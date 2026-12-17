@@ -98,7 +98,11 @@ function buildMissingArcanes(
     if (entry.category !== "Arcanes" && entry.category !== "Arcane") continue;
     const name = entry.name?.trim().toLowerCase();
     if (!uniqueName || !name || keys.has(uniqueName) || names.has(name)) continue;
-    if (entry.nameIsFallback || entry.isBuildComponent || !isCollectionEntry({ type: entry.type })) {
+    if (
+      entry.nameIsFallback ||
+      entry.isBuildComponent ||
+      !isCollectionEntry({ type: entry.type })
+    ) {
       continue;
     }
     if (entry.isPvp === true || entry.pvp === true || entry.isConclave === true) continue;
