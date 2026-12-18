@@ -5,6 +5,7 @@ import {
   MARKET_ALERT_MAX_ATTRIBUTES,
   MARKET_ALERT_MAX_RULES,
   buildMarketAlertExport,
+  buildMarketAlertWhisper,
   parseMarketAlertBinding,
   parseMarketAlertImport,
   parseMarketAlertRule,
@@ -419,5 +420,48 @@ describe("export and import", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain("rule 2");
+  });
+});
+
+describe("buildMarketAlertWhisper", () => {
+  const base = { seller: "Tenno", itemName: "Energy Nexus", platinum: 25 };
+  const tail = "platinum. (warframe.market via WFHelper)";
+
+  it("builds a single-item whisper", () => {
+    expect(buildMarketAlertWhisper(base)).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus" for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, action: "sell" })).toBe(
+      `/w Tenno Hi! I want to sell: "Energy Nexus" for 25 ${tail}`,
+    );
+  });
+
+  it("words a bundle and a rank the way Browse does", () => {
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 6 })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus" x6 for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, rank: 10, action: "sell" })).toBe(
+      `/w Tenno Hi! I want to sell: "Energy Nexus (Rank 10)" for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 3, rank: 0 })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Rank 0)" x3 for 25 ${tail}`,
+    );
+  });
+
+  it("leaves a single trade and a missing rank unmarked", () => {
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 1, rank: null })).toBe(
+      buildMarketAlertWhisper(base),
+    );
+  });
+
+  it("offers nothing without a positive finite price", () => {
+    for (const platinum of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(buildMarketAlertWhisper({ ...base, platinum })).toBeUndefined();
+    }
+  });
+
+  it("offers nothing without a seller or an item name", () => {
+    expect(buildMarketAlertWhisper({ ...base, seller: "  " })).toBeUndefined();
+    expect(buildMarketAlertWhisper({ ...base, itemName: "[]" })).toBeUndefined();
   });
 });

@@ -1246,6 +1246,20 @@ describe("windows toast audio and lifetime", () => {
     expect(removeLaunches()).toHaveLength(0);
   });
 
+  it("reports a click even when removing the interactive toast failed, and retries the removal", () => {
+    registerWithQuitHook();
+    const onClick = vi.fn();
+    worldStateIpc.sendDesktopNotificationRaw("Riven: Torid", "15p", "app", { onClick });
+
+    const script = written.find((w) => w.path.includes("wfc-toast-show-interactive-"))?.data;
+    expect(script).toContain("exit 43");
+
+    showLaunches()[0]?.exit(43);
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(removeLaunches()).toHaveLength(1);
+  });
+
   it("does not invoke onClick when an interactive Windows toast expires normally", () => {
     registerWithQuitHook();
     const onClick = vi.fn();

@@ -52,7 +52,14 @@ vi.mock("../../services/wfmCatalog", () => ({
   lookupBySlug: mocks.catalogSlugMock,
 }));
 
+// Real grading, wrapped so a test can count how many matches get graded.
+vi.mock("../../services/rivenGrading", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/rivenGrading")>();
+  return { ...actual, gradeWfmContract: vi.fn(actual.gradeWfmContract) };
+});
+
 import { WFM_RIVEN_UNAVAILABLE } from "../../config/shared/wfmUnavailable";
+import { gradeWfmContract } from "../../services/rivenGrading";
 import {
   clearMarketAlertCooldown,
   clearMarketAlertHits,
@@ -134,6 +141,8 @@ interface OrderSpec {
   platinum?: number;
   quantity?: number;
   visible?: boolean;
+  perTrade?: number;
+  rank?: number;
   platform?: string;
   legacyPlatform?: string;
   crossplay?: boolean;
@@ -147,6 +156,8 @@ function ordersPayload(specs: OrderSpec[]): unknown {
       platinum: spec.platinum ?? 40,
       quantity: spec.quantity ?? 1,
       visible: spec.visible ?? true,
+      ...(spec.perTrade !== undefined ? { perTrade: spec.perTrade } : {}),
+      ...(spec.rank !== undefined ? { rank: spec.rank } : {}),
       ...(spec.legacyPlatform ? { platform: spec.legacyPlatform } : {}),
       user: {
         ingameName: spec.owner ?? "OtherUser",
@@ -206,6 +217,7 @@ beforeEach(() => {
   mocks.healthMock.mockReturnValue({ state: "ok", recentFailures: 0 });
   mocks.dispatchMock.mockClear();
   deliverMock.mockClear();
+  vi.mocked(gradeWfmContract).mockClear();
   changedMock.mockClear();
   ownName = null;
   liveOwned = {};
@@ -609,6 +621,10 @@ describe("riven rule evaluation", () => {
     const hits = getMarketAlertHits();
     expect(hits).toHaveLength(1);
     expect(hits[0].detail).toContain("50p starting bid");
+    // An opening bid is not an asking price, so there is nothing to offer to buy at.
+    expect(hits[0].whisper).toBeUndefined();
+    expect(deliverMock.mock.calls[0]?.[2]).toMatchObject({ id: hits[0].id });
+    expect(deliverMock.mock.calls[0]?.[2].whisper).toBeUndefined();
   });
 
   it("excludes the signed-in user's own auctions case-insensitively", async () => {
@@ -1395,6 +1411,9 @@ describe("engine plumbing", () => {
     expect(result).toEqual({ ok: true, matches: 1, detail: expect.stringContaining("100p") });
     expect(mocks.dispatchMock).toHaveBeenCalledTimes(1);
     expect(getMarketAlertHits()).toHaveLength(0);
+    // The hit is never recorded, so a click on this notification has nothing to open.
+    expect(deliverMock).toHaveBeenCalledTimes(1);
+    expect(deliverMock.mock.calls[0]?.[2]).toBeUndefined();
 
     await runMarketAlertTickForTest();
     expect(mocks.dispatchMock).toHaveBeenCalledTimes(2);
@@ -1669,6 +1688,98 @@ describe("hit whisper formatting", () => {
     expect(getMarketAlertHits()[0]?.whisper).toBe(
       '/w ModVendor Hi! I want to buy: "Energy Nexus" for 25 platinum. (warframe.market via WFHelper)',
     );
+  });
+});
+
+describe("item whispers for bundles and ranks", () => {
+  const TAIL = "platinum. (warframe.market via WFHelper)";
+
+  async function fireItemRule(side: "sell" | "buy", order: OrderSpec): Promise<string | undefined> {
+    mocks.catalogSlugMock.mockResolvedValue({ item_name: "Energy Nexus" });
+    mocks.requestV2Mock.mockResolvedValue(
+      ordersPayload([{ id: "ord-1", owner: "ModVendor", type: side, ...order }]),
+    );
+    saveOk(
+      itemRuleRaw({
+        id: `rule-${side}`,
+        name: "Energy Nexus",
+        item: { itemUrlName: "energy_nexus", side },
+      }),
+    );
+    initEngine();
+    await runMarketAlertTickForTest();
+    return getMarketAlertHits()[0]?.whisper;
+  }
+
+  it("names the bundle count when a sell order hands over six items per trade", async () => {
+    expect(await fireItemRule("sell", { platinum: 30, quantity: 12, perTrade: 6 })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus" x6 for 30 ${TAIL}`,
+    );
+  });
+
+  it("names the bundle count when a buy order wants six items per trade", async () => {
+    expect(await fireItemRule("buy", { platinum: 30, quantity: 12, perTrade: 6 })).toBe(
+      `/w ModVendor Hi! I want to sell: "Energy Nexus" x6 for 30 ${TAIL}`,
+    );
+  });
+
+  it("adds the rank to a ranked sell order", async () => {
+    expect(await fireItemRule("sell", { platinum: 25, rank: 10 })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus (Rank 10)" for 25 ${TAIL}`,
+    );
+  });
+
+  it("adds the rank to a ranked buy order", async () => {
+    expect(await fireItemRule("buy", { platinum: 25, rank: 0 })).toBe(
+      `/w ModVendor Hi! I want to sell: "Energy Nexus (Rank 0)" for 25 ${TAIL}`,
+    );
+  });
+
+  it("clamps a bundle size to the order quantity like Browse does", async () => {
+    expect(await fireItemRule("sell", { platinum: 30, quantity: 2, perTrade: 6 })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus" x2 for 30 ${TAIL}`,
+    );
+  });
+
+  it("offers no whisper for an order with no price", async () => {
+    mocks.catalogSlugMock.mockResolvedValue({ item_name: "Energy Nexus" });
+    const payload = ordersPayload([{ id: "ord-free", owner: "ModVendor" }]) as {
+      data: Array<Record<string, unknown>>;
+    };
+    delete payload.data[0].platinum;
+    mocks.requestV2Mock.mockResolvedValue(payload);
+    saveOk(itemRuleRaw({ item: { itemUrlName: "energy_nexus", side: "sell", maxPlatinum: 50 } }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const [hit] = getMarketAlertHits();
+    expect(hit).toBeDefined();
+    expect(hit?.whisper).toBeUndefined();
+  });
+});
+
+describe("riven grading volume", () => {
+  const threeAuctions = (): unknown => auctionPayload([{ id: "g1" }, { id: "g2" }, { id: "g3" }]);
+
+  it("grades only the match the notification shows", async () => {
+    mocks.requestMock.mockResolvedValue(threeAuctions());
+    saveOk(rivenRuleRaw());
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    expect(getMarketAlertHits()).toHaveLength(3);
+    expect(gradeWfmContract).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatchMock.mock.calls[0]?.[0].title).toContain("(+2 more)");
+  });
+
+  it("grades once when test-firing a multi-match rule", async () => {
+    mocks.requestMock.mockResolvedValue(threeAuctions());
+    saveOk(rivenRuleRaw());
+    initEngine();
+    const result = await testFireMarketAlertRule("rule-riven");
+
+    expect(result).toMatchObject({ ok: true, matches: 3 });
+    expect(gradeWfmContract).toHaveBeenCalledTimes(1);
   });
 });
 

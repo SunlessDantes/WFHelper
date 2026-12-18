@@ -173,20 +173,26 @@ export function formatRivenDisplayName(weaponName: string, rivenSuffix?: string)
   return `${cleanWeapon} ${formatRivenSuffix(cleanSuffix)}`;
 }
 
-/** Builds a warframe.market trade whisper without bracketed chat links. */
+/** Builds a warframe.market trade whisper without bracketed chat links. `platinum`
+ *  is the price of one trade; a bundle (`perTrade` > 1) says so like Browse does. */
 export function buildMarketAlertWhisper(params: {
   seller: string;
   itemName: string;
   platinum: number | null;
   action?: "buy" | "sell";
+  perTrade?: number;
+  rank?: number | null;
 }): string | undefined {
   const seller = params.seller.trim();
   const itemName = stripBrackets(params.itemName);
-  if (!seller || !itemName || params.platinum == null || !Number.isFinite(params.platinum)) {
+  const platinum = params.platinum;
+  if (!seller || !itemName || platinum == null || !Number.isFinite(platinum) || platinum <= 0) {
     return undefined;
   }
   const verb = params.action === "sell" ? "sell" : "buy";
-  return `/w ${seller} Hi! I want to ${verb}: "${itemName}" for ${params.platinum} platinum. (warframe.market via WFHelper)`;
+  const rankSuffix = params.rank != null ? ` (Rank ${params.rank})` : "";
+  const count = params.perTrade != null && params.perTrade > 1 ? ` x${params.perTrade}` : "";
+  return `/w ${seller} Hi! I want to ${verb}: "${itemName}${rankSuffix}"${count} for ${platinum} platinum. (warframe.market via WFHelper)`;
 }
 
 interface MarketAlertSchedulerHealth {

@@ -4,6 +4,7 @@ import { playNotificationSound, updateNotificationSoundSettings } from "./notifi
 import { getPlatform, invoke, on } from "./ipc.js";
 import { onInventoryLoaded } from "./actions.js";
 import { tr } from "./i18n.js";
+import { openMarketAlerts } from "./marketAlertsNav.js";
 import { refreshItemDatabase, refreshRelicDatabase } from "./startupLoader.js";
 import { handleWfmNotification } from "./wfmNotifications.js";
 import { statusText } from "../stores/app.js";
@@ -16,11 +17,7 @@ import { subscribePtRunSaved, subscribePtRunSkipped } from "../stores/ptRuns.js"
 import { currentView } from "../stores/app.js";
 import { inventoryData, inventoryModifiedAt, parsedItems } from "../stores/data.js";
 import { masteryData } from "../stores/mastery.js";
-import {
-  applyClosedWfmListing,
-  pendingMarketAlertHitId,
-  setMarketViewState,
-} from "../stores/market.js";
+import { applyClosedWfmListing } from "../stores/market.js";
 import { addNotificationEntry, loadNotificationHistory } from "../stores/notifications.js";
 import { detectedWarframeUiScale, overlaySettings } from "../stores/overlaySettings.js";
 import { addToast } from "../stores/toasts.js";
@@ -122,11 +119,7 @@ export function initRendererEvents(): () => void {
     }),
 
     // Market alert notification click: open Market -> Alerts and focus the hit.
-    on("market-alerts:focus-hit", (hitId) => {
-      pendingMarketAlertHitId.set(hitId);
-      setMarketViewState({ typeTab: "alerts" });
-      currentView.set("market");
-    }),
+    on("market-alerts:focus-hit", (hitId) => openMarketAlerts(hitId)),
 
     // DE overlay refresh and game language changes rebuild what main serves.
     on("item-db-updated", async () => {

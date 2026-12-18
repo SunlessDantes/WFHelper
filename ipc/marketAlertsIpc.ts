@@ -1,3 +1,5 @@
+import { clipboard } from "electron";
+
 import ctx from "./context";
 import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import { sendDesktopNotificationRaw } from "./worldStateIpc";
@@ -119,8 +121,7 @@ function handleAlertNotificationClick(hit: MarketAlertHit): void {
   const action = ctx.overlaySettings.marketAlertClickAction;
   if (action === "copy" && hit.whisper) {
     try {
-      const { clipboard } = require("electron") as typeof import("electron");
-      clipboard?.writeText(hit.whisper);
+      clipboard.writeText(hit.whisper);
       return;
     } catch (err) {
       log.warn(`Clipboard write on notification click failed: ${String(err)}`);

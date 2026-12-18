@@ -91,7 +91,16 @@
     if (!match) {
       if (requestedRefreshForHitId !== targetId) {
         requestedRefreshForHitId = targetId;
-        void refreshLive();
+        // One refresh is the last look: an id still missing after it is gone for good.
+        void refreshLive()
+          .catch(() => undefined)
+          .then(() => {
+            if ($pendingMarketAlertHitId !== targetId) return;
+            if (hits.some((hit) => hit.id === targetId)) return;
+            requestedRefreshForHitId = "";
+            pendingMarketAlertHitId.set(null);
+            addToast({ level: "info", message: $tr("marketAlerts.hitGone") });
+          });
       }
       return;
     }

@@ -256,6 +256,9 @@ const REMOVE_GROUP_COMMAND = `${TOAST_MANAGER_TYPE_LOAD}; [Windows.UI.Notificati
 
 // Distinct exit code emitted when a Windows toast is clicked before dismiss.
 const TOAST_ACTIVATED_EXIT_CODE = 42;
+// Clicked, but removing the toast from the Action Center threw: main still runs the
+// click handler, and the failure sends it down the removal retry.
+const TOAST_ACTIVATED_REMOVE_FAILED_EXIT_CODE = 43;
 
 // One process per toast: show, hold for the dismiss delay, remove. A separate
 // remove process on a timer could run before this one had shown the toast.
@@ -304,8 +307,12 @@ const SHOW_INTERACTIVE_TOAST_SCRIPT = [
   "$clicked = $evt.Wait($DismissMs)",
   "try { $t.remove_Activated($tok) } catch {}",
   "$evt.Dispose()",
-  "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $AppId)",
+  // Stop would end the script on a failed remove, before the click is reported.
+  "$removeFailed = $false",
+  "try { [Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $AppId) } catch { $removeFailed = $true }",
+  `if ($clicked -and $removeFailed) { exit ${TOAST_ACTIVATED_REMOVE_FAILED_EXIT_CODE} }`,
   `if ($clicked) { exit ${TOAST_ACTIVATED_EXIT_CODE} }`,
+  "if ($removeFailed) { exit 1 }",
   "",
 ].join("\n");
 
@@ -505,6 +512,14 @@ function launchToast(
     retryToastRemove(tag, 1);
   };
 
+  const runClick = (): void => {
+    try {
+      onClick?.();
+    } catch (err) {
+      log.warn("[WorldState] toast click handler failed:", normalizeErrorMessage(err));
+    }
+  };
+
   // Not detached: PowerShell under DETACHED_PROCESS has no console and exits without
   // running the script. So it dies with main on a crash or kill; the toast's expiry
   // and the next start's sweep then clear it. A clean quit kills it in
@@ -546,11 +561,10 @@ function launchToast(
       settle(null);
     } else if (code === TOAST_ACTIVATED_EXIT_CODE && onClick) {
       settle(null);
-      try {
-        onClick();
-      } catch (err) {
-        log.warn("[WorldState] toast click handler failed:", normalizeErrorMessage(err));
-      }
+      runClick();
+    } else if (code === TOAST_ACTIVATED_REMOVE_FAILED_EXIT_CODE && onClick) {
+      settle("toast removal failed after click");
+      runClick();
     } else {
       settle(signal ? `killed by ${signal}` : `exit code ${String(code)}`);
     }

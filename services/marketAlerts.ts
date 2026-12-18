@@ -24,7 +24,9 @@ import {
 } from "../config/shared/wfmRivenVocabulary";
 import {
   extractWfmOrderList,
+  normalizePerTrade,
   parseOrderPlatform,
+  parseOrderRank,
   parseOrderStatus,
   parseOrderType,
   parseOrderUserName,
@@ -487,12 +489,15 @@ function rivenHit(rule: MarketAlertRule, auction: AuctionView): MarketAlertHit {
     ? (getCachedRivenWeaponName(weaponSlug) ?? titleFromSlug(weaponSlug))
     : "";
   const rivenDisplayName = formatRivenDisplayName(weaponDisplayName, auction.rivenName);
-  const whisper = buildMarketAlertWhisper({
-    seller: auction.seller,
-    itemName: rivenDisplayName,
-    platinum: auction.platinum,
-    action: "buy",
-  });
+  // A bid-only price is an opening bid, not an asking price, so no buy offer fits.
+  const whisper = auction.bidOnly
+    ? undefined
+    : buildMarketAlertWhisper({
+        seller: auction.seller,
+        itemName: rivenDisplayName,
+        platinum: auction.platinum,
+        action: "buy",
+      });
   const hit: MarketAlertHit = {
     id: randomUUID(),
     ruleId: rule.id,
@@ -559,8 +564,11 @@ interface OrderView {
   owner: string;
   status: string;
   side: "sell" | "buy";
+  /** Price of one trade; a bundle hands over `perTrade` items for it. */
   platinum: number;
   quantity: number;
+  perTrade: number;
+  rank: number | null;
 }
 
 // Reads both envelopes: v2 `{ data: [...] }` plus v1 field names, for fixtures.
@@ -578,13 +586,16 @@ function parseOrderViews(raw: unknown): OrderView[] {
     if (platform !== null && platform !== "pc" && user.crossplay !== true) continue;
     const side = parseOrderType(entry);
     if (!side) continue;
+    const quantity = num(entry.quantity, 1);
     out.push({
       id: entry.id,
       owner: parseOrderUserName(entry),
       status: parseOrderStatus(entry) ?? "",
       side,
       platinum: num(entry.platinum),
-      quantity: num(entry.quantity, 1),
+      quantity,
+      perTrade: normalizePerTrade(entry.perTrade ?? entry.per_trade, quantity),
+      rank: parseOrderRank(entry),
     });
   }
   return out;
@@ -628,6 +639,8 @@ function itemHit(
     itemName,
     platinum: order.platinum,
     action: order.side === "sell" ? "buy" : "sell",
+    perTrade: order.perTrade,
+    rank: order.rank,
   });
   const hit: MarketAlertHit = {
     id: randomUUID(),
@@ -697,7 +710,8 @@ async function liveOwnedCount(itemUrlName: string): Promise<number | null> {
 
 interface EvalOutcome {
   hits: MarketAlertHit[];
-  notifications: HitNotification[];
+  /** Graded for the first match only: it is the only one a notification shows. */
+  notification?: HitNotification;
   keys: string[];
   candidates: number;
 }
@@ -728,12 +742,11 @@ async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<
     const fresh = skipDedup ? null : takeUnseen(rule.id, keyed);
     const matched = fresh === null ? keyed : keyed.filter((k) => fresh.has(k.key));
     const builtHits = matched.map((k) => rivenHit(rule, k.auction));
-    const notifications = matched.map((k, idx) =>
-      rivenNotification(rule, k.auction, builtHits[idx]),
-    );
     return {
       hits: builtHits,
-      notifications,
+      notification: matched[0]
+        ? rivenNotification(rule, matched[0].auction, builtHits[0])
+        : undefined,
       keys: matched.map((k) => k.key),
       candidates: auctions.length,
     };
@@ -753,12 +766,11 @@ async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<
     const builtHits = matched.map((k) => itemHit(rule, match, k.order, itemName));
     return {
       hits: builtHits,
-      notifications: builtHits.map((hit) => ({ title: hit.title, body: hit.detail })),
       keys: matched.map((k) => k.key),
       candidates: orders.length,
     };
   }
-  return { hits: [], notifications: [], keys: [], candidates: 0 };
+  return { hits: [], keys: [], candidates: 0 };
 }
 
 function recordHits(newHits: MarketAlertHit[]): void {
@@ -772,10 +784,10 @@ function recordHits(newHits: MarketAlertHit[]): void {
 function notify(
   rule: MarketAlertRule,
   newHits: MarketAlertHit[],
-  notifications: HitNotification[],
+  notification: HitNotification | undefined,
 ): void {
   const first = newHits[0];
-  const notice = notifications[0] ?? { title: first.title, body: first.detail };
+  const notice = notification ?? { title: first.title, body: first.detail };
   const extra = newHits.length > 1 ? ` (+${newHits.length - 1} more)` : "";
   // Keep riven extra-match counts in the title so 4 perk lines stay unclipped in Windows toasts.
   const title = first.kind === "riven" ? `${notice.title}${extra}` : notice.title;
@@ -823,7 +835,7 @@ async function runRule(rule: MarketAlertRule): Promise<void> {
     if (outcome.hits.length === 0) return;
     markSeen(rule.id, outcome.keys);
     recordHits(outcome.hits);
-    notify(rule, outcome.hits, outcome.notifications);
+    notify(rule, outcome.hits, outcome.notification);
     if (!rule.noCooldown) _cooldownUntil.set(rule.id, now + rule.cooldownMinutes * 60_000);
     emitChanged();
     log.info(`Rule "${rule.name}" fired with ${outcome.hits.length} new hit(s)`);
@@ -1018,7 +1030,7 @@ export async function testFireMarketAlertRule(id: string): Promise<MarketAlertTe
   try {
     const outcome = await evaluateRule(rule, true);
     const first = outcome.hits[0];
-    const notice = outcome.notifications[0];
+    const notice = outcome.notification;
     const isRivenMatch = first?.kind === "riven" && notice != null;
     const detail = isRivenMatch
       ? `${notice.title}\n${notice.body}`
@@ -1030,7 +1042,8 @@ export async function testFireMarketAlertRule(id: string): Promise<MarketAlertTe
     const deliver = _deps?.deliverNative;
     dispatch(
       { source: "marketAlerts", title, body },
-      deliver ? () => deliver(title, body, first) : undefined,
+      // No hit: a test-fire is never recorded, so a click has nothing to open.
+      deliver ? () => deliver(title, body) : undefined,
     );
     return { ok: true, matches: outcome.hits.length, detail };
   } catch (err) {

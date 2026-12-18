@@ -129,7 +129,7 @@ export function bestOrderPrice(
   return Math.max(1, Math.round(best));
 }
 
-function parseOrderRank(order: Record<string, unknown>): number | null {
+export function parseOrderRank(order: Record<string, unknown>): number | null {
   const rankRaw =
     typeof order.rank === "number"
       ? order.rank
