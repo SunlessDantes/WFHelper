@@ -1,6 +1,6 @@
 import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
 import { getLookupByName } from "./inventoryMarket.js";
-import { isReservablePart } from "./inventory/partConsumers.js";
+import { isCraftingResource, isReservablePart } from "./inventory/partConsumers.js";
 import type { PartState } from "./craftingTree.js";
 import type { ComponentInfo, ItemDbEntry, ParsedItem } from "../types/inventory.js";
 import type { FoundryState } from "../types/filters.js";
@@ -15,7 +15,8 @@ type MasteryRoadmapAccess =
   | "buildable"
   | "foundryParts"
   | "craftParts"
-  | "marketBlueprint";
+  | "marketBlueprint"
+  | "farmResources";
 
 interface MissingMasteryComponent {
   component: ComponentInfo;
@@ -103,6 +104,23 @@ function missingMasteryComponents(components: ComponentInfo[]): MissingMasteryCo
     .filter((entry) => entry.count > 0);
 }
 
+// Orokin Cells and other resources are farmed: no relic drops them and the
+// market does not sell them, so they never decide relic or platinum access.
+function isMasteryResource(component: ComponentInfo): boolean {
+  return component.uniqueName != null && isCraftingResource(component.uniqueName);
+}
+
+function missingMasteryParts(components: ComponentInfo[]): MissingMasteryComponent[] {
+  return missingMasteryComponents(components).filter(
+    (entry) => !isMasteryResource(entry.component),
+  );
+}
+
+/** Resources still short for the final build, shown beside relic and platinum plans. */
+export function missingMasteryResources(components: ComponentInfo[]): MissingMasteryComponent[] {
+  return missingMasteryComponents(components).filter((entry) => isMasteryResource(entry.component));
+}
+
 export function estimateMasteryPurchaseCost(
   rootPrice: number | null,
   components: MasteryRoadmapSourceItem["components"],
@@ -110,7 +128,7 @@ export function estimateMasteryPurchaseCost(
 ): number | null {
   if (components.length === 0) return rootPrice;
 
-  const missing = missingMasteryComponents(components);
+  const missing = missingMasteryParts(components);
   if (missing.length === 0) return null;
 
   // An unpriced part means no estimate: quoting the full set for one missing
@@ -143,6 +161,8 @@ const ACCESS_PRIORITY: Record<MasteryRoadmapAccess, number> = {
   // A Market blueprint is one credit purchase away, but the parts it needs are
   // still missing, so it ranks below everything the foundry can already finish.
   marketBlueprint: 7,
+  // Every part is in hand; only farmed resources stand between it and the Foundry.
+  farmResources: 8,
 };
 
 export function masteryBuildReadiness(
@@ -202,9 +222,17 @@ function partsWaitingInFoundry(item: MasteryRoadmapSourceItem): boolean {
 // with unfarmed parts stays in the relic/platinum lists where they get priced.
 function marketBlueprintFinishesIt(item: MasteryRoadmapSourceItem): boolean {
   if (!item.marketBuyable) return false;
-  const missing = missingMasteryComponents(item.components);
+  const missing = missingMasteryParts(item.components);
   if (missing.length === 0) return false;
   return missing.every((entry) => /\bblueprint$/i.test(entry.component.name.trim()));
+}
+
+function onlyResourcesMissing(item: MasteryRoadmapSourceItem): boolean {
+  if (item.components.length === 0) return false;
+  return (
+    missingMasteryParts(item.components).length === 0 &&
+    missingMasteryResources(item.components).length > 0
+  );
 }
 
 function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null {
@@ -218,6 +246,7 @@ function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null
   if (partsWaitingInFoundry(item)) return "foundryParts";
   if (readiness === "craftParts") return "craftParts";
   if (marketBlueprintFinishesIt(item)) return "marketBlueprint";
+  if (onlyResourcesMissing(item)) return "farmResources";
   return null;
 }
 
@@ -279,7 +308,7 @@ function calculateOwnedRelicCompletion(
   item: MasteryRoadmapSourceItem,
   pools: OwnedRelicPool[],
 ): { probability: number; relicCount: number } | null {
-  const missing = missingMasteryComponents(item.components);
+  const missing = missingMasteryParts(item.components);
   if (missing.length === 0 || pools.length === 0) return null;
 
   const matchers = missing.map((entry) => componentMatcher(item, entry.component));

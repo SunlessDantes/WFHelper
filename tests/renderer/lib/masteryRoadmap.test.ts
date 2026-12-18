@@ -9,6 +9,7 @@ import {
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
+  missingMasteryResources,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
 import type { ComponentInfo, ItemDbEntry } from "../../../src/types/inventory.js";
@@ -634,5 +635,95 @@ describe("masteryPartRows", () => {
       { name: "Orokin Cell", uniqueName: OROKIN_CELL, ownedCount: 0, itemCount: 5 },
     ];
     expect(masteryPartCounts(rows.map(componentPartState)).total).toBe(3);
+  });
+});
+
+describe("farmed resources in the roadmap", () => {
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+  const cellsShort = { name: "Orokin Cell", uniqueName: CELL, itemCount: 10, ownedCount: 4 };
+
+  it("keeps a relic plan when the only other shortfall is Orokin Cells", () => {
+    const { db, owned } = relicInventory([reward("Vitrica Prime Blade", "/Blade", 20)], 1);
+    const roadmap = buildMasteryRoadmap(
+      [
+        item({
+          name: "Vitrica Prime",
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            { name: "Blade", uniqueName: "/Blade" },
+            cellsShort,
+          ],
+        }),
+      ],
+      db,
+      owned,
+    );
+
+    expect(roadmap.relics.map((entry) => entry.name)).toEqual(["Vitrica Prime"]);
+    expect(roadmap.relics[0].relicProbability).toBeCloseTo(0.2);
+  });
+
+  it("prices the missing parts and leaves the unsold Orokin Cells out", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        60,
+        [{ name: "Blueprint", owned: true }, { name: "Blade", owned: false }, cellsShort],
+        (component) => (component.name === "Blade" ? 9 : null),
+      ),
+    ).toBe(9);
+  });
+
+  it("lists an item whose parts are all in hand under Easy as a resource farm", () => {
+    const { db, owned } = relicInventory([reward("Other Part", "/Other", 100)], 3);
+    const roadmap = buildMasteryRoadmap(
+      [
+        item({
+          name: "Kullervo",
+          platinum: 50,
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            { name: "Chassis", uniqueName: "/Chassis", owned: true },
+            cellsShort,
+          ],
+        }),
+        item({ name: "Mag", foundryState: "buildable" }),
+      ],
+      db,
+      owned,
+    );
+
+    expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+      ["Mag", "buildable"],
+      ["Kullervo", "farmResources"],
+    ]);
+    expect(roadmap.relics).toEqual([]);
+    expect(roadmap.platinum).toEqual([]);
+  });
+
+  it("still offers a Market blueprint when Orokin Cells are short too", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({
+        name: "Rhino",
+        marketBuyable: true,
+        components: [{ name: "Blueprint", uniqueName: "/Bp", ownedCount: 0 }, cellsShort],
+      }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["marketBlueprint"]);
+  });
+
+  it("reports how many of each resource are still short", () => {
+    expect(
+      missingMasteryResources([
+        { name: "Blade", uniqueName: "/Blade" },
+        cellsShort,
+        {
+          name: "Argon Crystal",
+          uniqueName: "/Lotus/Types/Items/MiscItems/ArgonCrystal",
+          itemCount: 1,
+          ownedCount: 1,
+        },
+      ]).map(({ component, count }) => [component.name, count]),
+    ).toEqual([["Orokin Cell", 6]]);
   });
 });

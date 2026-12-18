@@ -113,3 +113,72 @@ test("the roadmap marks the mastery rank, Market blueprints and dojo research", 
     await closeElectronTestHarness(harness);
   }
 });
+
+// Every part is in hand and only Orokin Cells are short: the card has to say so
+// instead of the item vanishing from every tab.
+const cellsShort = {
+  items: [
+    masterable({
+      name: "Kullervo",
+      internalName: "/Kullervo",
+      category: "Warframes",
+      categoryLabel: "Warframes",
+      components: [
+        { name: "Blueprint", uniqueName: "/KullervoBp", itemCount: 1, ownedCount: 1, owned: true },
+        {
+          name: "Chassis",
+          uniqueName: "/KullervoChassis",
+          itemCount: 1,
+          ownedCount: 1,
+          owned: true,
+        },
+        {
+          name: "Orokin Cell",
+          uniqueName: "/Lotus/Types/Items/MiscItems/OrokinCell",
+          itemCount: 10,
+          ownedCount: 4,
+        },
+      ],
+    }),
+  ],
+  stats: {
+    total: 1,
+    mastered: 0,
+    inProgress: 0,
+    missing: 1,
+    byCategory: { Warframes: { total: 1, mastered: 0, inProgress: 0, missing: 1 } },
+    profileMastery: { rank: 12, totalXp: 1_000_000 },
+  },
+};
+
+test("an item short only on Orokin Cells stays in the roadmap and names them", async () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+  try {
+    harness = await launchElectronTestHarness("wfh-mastery-roadmap-cells-");
+    const { app, page } = harness;
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, payload) => {
+        ipcMain.removeHandler(payload.channel);
+        ipcMain.handle(payload.channel, () => payload.data);
+      },
+      { channel: DB_GET_MASTERY, data: cellsShort },
+    );
+    await page.reload();
+    await setLayoutViewport(page, 1440, 1100);
+    await openView(page, "mastery");
+    await page.locator('[data-tour-tab="roadmap"]').first().click();
+
+    const needs = page.locator('[data-roadmap-resources="true"]');
+    await expect(needs).toHaveCount(1, { timeout: 30_000 });
+    await expect(needs).toHaveText("Also needs 6× Orokin Cell");
+    const card = page.locator("button", { has: needs });
+    await expect(card).toContainText("Kullervo");
+    await expect(card).toContainText("Farm resources");
+
+    await card.screenshot({ path: test.info().outputPath("roadmap-cells-short.png") });
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
