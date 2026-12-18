@@ -10,7 +10,12 @@ import {
 const WHISPER =
   '/w TennoSeller Hi! I want to buy: "Torid Visi-satiata" for 15 platinum. (warframe.market via WFHelper)';
 
-function seededHit(id: string, at: string, whisper?: string): Record<string, unknown> {
+function seededHit(
+  id: string,
+  at: string,
+  whisper?: string,
+  sellerStatus = "online",
+): Record<string, unknown> {
   return {
     id,
     ruleId: "seed-rule",
@@ -22,23 +27,33 @@ function seededHit(id: string, at: string, whisper?: string): Record<string, unk
     url: `https://warframe.market/auction/${id}`,
     platinum: 15,
     seller: "TennoSeller",
-    sellerStatus: "online",
+    sellerStatus,
     ...(whisper ? { whisper } : {}),
   };
 }
 
-// Stored newest first. "old" predates the whisper field.
+const FILLER_COUNT = 58;
+// Enough rows that the oldest one starts below the fold. Stored newest first;
+// "old" predates the whisper field and is the only ingame seller.
+const FILLER_HITS = Array.from({ length: FILLER_COUNT }, (_, index) =>
+  seededHit(
+    `filler-${String(index).padStart(2, "0")}`,
+    new Date(Date.UTC(2026, 11, 12, 9, 59) - index * 60_000).toISOString(),
+  ),
+);
 const SEEDED_HITS = {
   schema: 1,
   hits: [
     seededHit("fresh", "2026-12-12T10:00:00.000Z", WHISPER),
-    seededHit("old", "2026-12-12T09:00:00.000Z"),
+    ...FILLER_HITS,
+    seededHit("old", "2026-12-11T09:00:00.000Z", undefined, "ingame"),
   ],
 };
+const SEEDED_COUNT = SEEDED_HITS.hits.length;
 
 async function expectAlertsTab(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Market Alerts" })).toBeVisible();
-  await expect(page.locator("[data-alert-hit]")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.locator("[data-alert-hit]")).toHaveCount(SEEDED_COUNT, { timeout: 30_000 });
 }
 
 async function openAlerts(page: Page): Promise<void> {
@@ -89,6 +104,9 @@ test.describe("Riven sniper", () => {
   });
 
   test("a notification click brings the hit into view and highlights it", async () => {
+    await openAlerts(page);
+    const old = page.locator('[data-alert-hit="old"]');
+    await expect(old).not.toBeInViewport();
     await openView(page, "dashboard");
     await harness.app.evaluate(({ BrowserWindow }) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -96,13 +114,31 @@ test.describe("Riven sniper", () => {
       }
     });
     await expectAlertsTab(page);
-    const old = page.locator('[data-alert-hit="old"]');
     await expect(old).toHaveAttribute("data-alert-hit-highlighted", "true");
+    await expect(old).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("focus-hit.png") });
     // The highlight fades so the row reads like the others again.
     await expect(old).not.toHaveAttribute("data-alert-hit-highlighted", "true", {
       timeout: 10_000,
     });
+  });
+
+  test("a notification click resets a seller filter that hides the hit", async () => {
+    await openAlerts(page);
+    const filter = page.locator("[data-alert-hit-seller-filter]");
+    const old = page.locator('[data-alert-hit="old"]');
+    await filter.selectOption("online");
+    await expect(old).toHaveCount(0);
+    await expect(filter).toHaveValue("online");
+
+    await harness.app.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send("market-alerts:focus-hit", "old");
+      }
+    });
+    await expect(filter).toHaveValue("all");
+    await expect(old).toHaveAttribute("data-alert-hit-highlighted", "true");
+    await expect(old).toBeInViewport();
   });
 
   test("a notification click for a hit that left the history says so and clears it", async () => {

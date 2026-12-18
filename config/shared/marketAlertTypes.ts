@@ -167,7 +167,13 @@ export function formatRivenDisplayName(weaponName: string, rivenSuffix?: string)
   const cleanSuffix = stripBrackets(rivenSuffix ?? "");
   if (!cleanSuffix) return cleanWeapon;
   if (!cleanWeapon) return formatRivenSuffix(cleanSuffix);
-  if (cleanSuffix.toLowerCase().startsWith(cleanWeapon.toLowerCase())) {
+  const weaponLc = cleanWeapon.toLowerCase();
+  const suffixLc = cleanSuffix.toLowerCase();
+  // Only a whole leading word is the weapon: "Lex" must not eat "Lexicron".
+  const hasWeaponPrefix =
+    suffixLc === weaponLc ||
+    (suffixLc.startsWith(weaponLc) && /\s/.test(suffixLc.charAt(weaponLc.length)));
+  if (hasWeaponPrefix) {
     const remainder = cleanSuffix.slice(cleanWeapon.length).trim();
     return remainder ? `${cleanWeapon} ${formatRivenSuffix(remainder)}` : cleanWeapon;
   }

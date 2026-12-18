@@ -2380,6 +2380,7 @@
   "marketAlerts.noHitsForFilter": "No hits from a seller with that status.",
   "marketAlerts.marketHidden": "The Market tab is hidden. Turn it back on in Settings (Sidebar tabs) to open Market Alerts.",
   "marketAlerts.hitGone": "That hit is no longer in the alert history.",
+  "marketAlerts.refreshFailed": "Couldn't refresh alerts. Showing the last results.",
   "marketAlerts.clearHits": "Clear history",
   "marketAlerts.clearHitsConfirm": "Clear the hit history?",
   "marketAlerts.noRules": "No alert rules yet. Create one to get notified when a matching listing appears.",

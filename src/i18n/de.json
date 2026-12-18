@@ -2360,6 +2360,7 @@
   "marketAlerts.noHitsForFilter": "Keine Treffer von einem Verkäufer mit diesem Status.",
   "marketAlerts.marketHidden": "Der Markt-Tab ist ausgeblendet. Aktiviere ihn in den Einstellungen (Seitenleisten-Tabs) wieder, um die Marktalarme zu öffnen.",
   "marketAlerts.hitGone": "Dieser Treffer ist nicht mehr im Alarmverlauf.",
+  "marketAlerts.refreshFailed": "Alarme konnten nicht aktualisiert werden. Die letzten Ergebnisse werden angezeigt.",
   "marketAlerts.clearHits": "Verlauf löschen",
   "marketAlerts.clearHitsConfirm": "Trefferverlauf löschen?",
   "marketAlerts.noRules": "Noch keine Alarmregeln. Lege eine an, um bei passenden Angeboten benachrichtigt zu werden.",

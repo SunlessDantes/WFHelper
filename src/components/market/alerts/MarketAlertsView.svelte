@@ -3,7 +3,9 @@
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
   import { tr } from "../../../lib/i18n.js";
   import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
-  import { readLiveAlertState } from "../../../lib/marketAlerts/liveRefresh.js";
+  import { nextRefreshState, readLiveAlertState } from "../../../lib/marketAlerts/liveRefresh.js";
+  import type { RefreshState } from "../../../lib/marketAlerts/liveRefresh.js";
+  import { log } from "../../../lib/log.js";
   import { persistedString } from "../../../lib/persistence.js";
   import { addToast } from "../../../stores/toasts.js";
   import { itemDb, parsedItems, wfmItems } from "../../../stores/data.js";
@@ -41,6 +43,7 @@
   let highlightedHitId = $state<string | null>(null);
   let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   let requestedRefreshForHitId = "";
+  let refreshState = $state<RefreshState>({ failed: false });
   const hitSort = persistedString("wf_market_alert_hit_sort", ALERT_HIT_SORTS, "newest");
 
   const LIVE_REFRESH_MS = 20_000;
@@ -66,6 +69,9 @@
       () => invoke("marketAlertsGetHits"),
       () => invoke("marketAlertsStatus"),
     );
+    const next = nextRefreshState(refreshState, live);
+    refreshState = next.state;
+    if (next.shouldReport) log.warn("[MarketAlerts] live refresh failed:", ...live.failures);
     if (live.status) status = live.status;
     if (!live.hits) return false;
     hits = live.hits;
@@ -353,8 +359,11 @@
         <span class="flex items-center gap-1.5">
           <span
             class="inline-block h-2 w-2 rounded-full"
-            class:bg-success={status.running && status.scheduler.state === "ok"}
-            class:bg-warning={status.running && status.scheduler.state !== "ok"}
+            class:bg-success={status.running &&
+              status.scheduler.state === "ok" &&
+              !refreshState.failed}
+            class:bg-warning={status.running &&
+              (status.scheduler.state !== "ok" || refreshState.failed)}
             class:bg-danger={!status.running}
           ></span>
           {status.running ? healthLabel(status) : $tr("marketAlerts.engineStopped")}
@@ -368,6 +377,11 @@
         <span>{$tr("marketAlerts.requestsLastHour", { count: status.requestsLastHour })}</span>
         {#if status.lastTickAt}
           <span>{$tr("marketAlerts.lastCheck", { time: formatTime(status.lastTickAt) })}</span>
+        {/if}
+        {#if refreshState.failed}
+          <span class="text-warning" data-alert-refresh-failed
+            >{$tr("marketAlerts.refreshFailed")}</span
+          >
         {/if}
         {#if status.lastError}
           <span class="text-warning">{alertErrorText(status.lastError, $tr)}</span>

@@ -1734,10 +1734,16 @@ describe("item whispers for bundles and ranks", () => {
     );
   });
 
-  it("does not word a relic refinement, as Browse does not", async () => {
+  it("words a relic refinement so listings differ", async () => {
     expect(
       await fireItemRule("sell", { platinum: 5, subtype: "radiant" }, "axi_a1", "Axi A1"),
-    ).toBe(`/w ModVendor Hi! I want to buy: "Axi A1" for 5 ${TAIL}`);
+    ).toBe(`/w ModVendor Hi! I want to buy: "Axi A1 (Radiant)" for 5 ${TAIL}`);
+  });
+
+  it("words a veiled riven's reveal state", async () => {
+    expect(
+      await fireItemRule("sell", { platinum: 9, subtype: "unrevealed" }, "x_riven", "Rubico Riven"),
+    ).toBe(`/w ModVendor Hi! I want to buy: "Rubico Riven (Unrevealed)" for 9 ${TAIL}`);
   });
 
   it("words the stars of a socketed Ayatan sculpture like Browse", async () => {

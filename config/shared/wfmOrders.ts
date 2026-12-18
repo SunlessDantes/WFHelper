@@ -20,9 +20,12 @@ export function normalizeSubtype(value: string | null | undefined): string | nul
   return !trimmed || trimmed === "regular" ? null : trimmed;
 }
 
-/** How a whisper words a listing's variant; only the Atragraph mod variant is worded. */
+/** How a whisper words a listing's variant: every non-default subtype (Atragraph,
+ *  riven reveal state, relic refinement) as a Title Case parenthetical. */
 export function whisperVariantSuffix(subtype: string | null | undefined): string {
-  return normalizeSubtype(subtype) === "atragraph" ? " (Atragraph)" : "";
+  const normalized = normalizeSubtype(subtype);
+  if (!normalized) return "";
+  return ` (${normalized.charAt(0).toUpperCase()}${normalized.slice(1)})`;
 }
 
 export interface UnitPricedListing {
