@@ -8,14 +8,13 @@ export interface StandingTodayRow {
   key: string;
   names: string[];
   shared: boolean;
-  earned: number;
+  used: number;
   cap: number;
 }
 
 /**
- * Standing earned since the daily reset for every syndicate the player has
- * joined or set a rank goal for, read through the Syndicates tab's own
- * `dailyCapInfo`. The aligned six share one pool, so they come back as one row.
+ * Daily standing cap used per joined or goal-set syndicate, not total standing:
+ * cap-free standing (the daily target) is not counted. The aligned six are one row.
  */
 export function standingToday(
   entries: readonly SyndicateWikiEntry[],
@@ -31,13 +30,13 @@ export function standingToday(
     if (!affiliationOf(inv, entry.tag) && !(entry.tag in goals)) continue;
     const info = dailyCapInfo(entry, inv, nowMs, mtime);
     if (!info || info.cap === null || info.remaining === null) continue;
-    const earned = Math.max(0, info.cap - info.remaining);
+    const used = Math.max(0, info.cap - info.remaining);
     if (!info.shared) {
-      own.push({ key: entry.tag, names: [entry.name], shared: false, earned, cap: info.cap });
+      own.push({ key: entry.tag, names: [entry.name], shared: false, used, cap: info.cap });
     } else if (aligned) {
       aligned.names.push(entry.name);
     } else {
-      aligned = { key: "aligned", names: [entry.name], shared: true, earned, cap: info.cap };
+      aligned = { key: "aligned", names: [entry.name], shared: true, used, cap: info.cap };
     }
   }
   return aligned ? [aligned, ...own] : own;

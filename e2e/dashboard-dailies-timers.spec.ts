@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { test, expect, type Page } from "@playwright/test";
 
 import {
@@ -16,10 +19,18 @@ import {
   launchElectronTestHarness,
   openView,
   setLayoutViewport,
+  writeHarnessInventory,
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
 const HOUR = 3_600_000;
+
+const INVENTORY = {
+  PlayerLevel: 15,
+  DailyAffiliation: 20_000,
+  Affiliations: [{ Tag: "SteelMeridianSyndicate", Standing: 1000, Title: 1 }],
+  Suits: [],
+};
 
 function intervalTimer(id: string, name: string, enabled: boolean, anchorMs: number) {
   return {
@@ -257,7 +268,78 @@ test("today's standing says when the syndicate list fails to load and retries", 
     });
     await failed.getByRole("button", { name: "Retry" }).click();
     await expect(failed).toHaveCount(0);
-    await expect(page.locator("[data-standing-row]").first()).toContainText("today");
+    await expect(page.locator("[data-standing-row]").first()).toContainText("cap used");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("a syndicate-name search finds the standing task while the Daily section is collapsed", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchElectronTestHarness("wfh-standing-search-collapsed-", {
+    storage: { "world-collapsed-sections": JSON.stringify({ "dailies-daily": true }) },
+    inventory: {
+      PlayerLevel: 15,
+      DailyAffiliation: 20_000,
+      Affiliations: [{ Tag: "SteelMeridianSyndicate", Standing: 1000, Title: 1 }],
+      Suits: [],
+    },
+  });
+  try {
+    const { page } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    await openView(page, "world");
+    await page.locator('[data-tour-tab="dailies"]').click();
+    const dailySection = page
+      .locator(".dailies-section")
+      .filter({ has: page.locator(".world-section-title", { hasText: /^Daily$/ }) });
+    await expect(dailySection).toHaveCount(1);
+    // Collapsed, so the standing strip that used to load the list is not mounted.
+    await expect(page.locator('[data-task="syndicateStanding"]')).toHaveCount(0);
+    await expect(page.locator("[data-standing-today]")).toHaveCount(0);
+
+    // Steel Meridian is only named inside the standing task's strip.
+    await page.locator("[data-tracker-search]").fill("Steel Meridian");
+    await expect(dailySection).toHaveCount(1);
+    await dailySection.locator(".world-section-toggle").click();
+    await expect(page.locator('[data-task="syndicateStanding"]')).toHaveCount(1);
+    await expect(page.locator('[data-standing-row="aligned"]')).toContainText(
+      "3,500 / 23,500 cap used",
+    );
+
+    await page.locator("[data-tracker-search]").fill("Perrin Sequence");
+    await expect(dailySection).toHaveCount(0);
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("the standing note says the daily cap used when the inventory predates the reset", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchElectronTestHarness("wfh-standing-stale-", {
+    inventory: INVENTORY,
+  });
+  try {
+    const { page, helperDir } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    // A changed file whose mtime is old reads as synced before today's reset.
+    writeHarnessInventory(harness, { ...INVENTORY, MiscItems: [] });
+    const old = new Date(Date.now() - 3 * 24 * HOUR);
+    fs.utimesSync(path.join(helperDir, "inventory.json"), old, old);
+    await openView(page, "world");
+    await page.locator('[data-tour-tab="dailies"]').click();
+    const standing = page.locator("[data-standing-today]");
+    await expect(standing).toContainText("any daily cap used since then is not counted yet");
+    await expect(standing.locator('[data-standing-row="aligned"]')).toContainText(
+      "0 / 23,500 cap used",
+    );
+    await page
+      .locator(".dailies-section")
+      .filter({ has: standing })
+      .screenshot({
+        path: test.info().outputPath("standing-stale.png"),
+        animations: "disabled",
+      });
   } finally {
     await closeElectronTestHarness(harness);
   }
@@ -440,13 +522,13 @@ test.describe("Dashboard dailies and timer cards", () => {
 
     const standing = page.locator("[data-standing-today]");
     await expect(standing.locator('[data-standing-row="aligned"]')).toContainText(
-      "3,500 / 23,500 today",
+      "3,500 / 23,500 cap used",
     );
     for (const name of ["Steel Meridian", "Red Veil"]) {
       await expect(standing.locator('[data-standing-row="aligned"]')).toContainText(name);
     }
     await expect(standing.locator('[data-standing-row="CetusSyndicate"]')).toContainText(
-      "23,000 / 23,500 today",
+      "23,000 / 23,500 cap used",
     );
     const section = page
       .locator(".dailies-section")

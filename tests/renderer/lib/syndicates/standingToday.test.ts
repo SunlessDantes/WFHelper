@@ -61,22 +61,22 @@ describe("standingToday", () => {
         key: "aligned",
         names: ["SteelMeridian", "RedVeil"],
         shared: true,
-        earned: 3_500,
+        used: 3_500,
         cap: 23_500,
       },
-      { key: "CetusSyndicate", names: ["Cetus"], shared: false, earned: 23_000, cap: 23_500 },
+      { key: "CetusSyndicate", names: ["Cetus"], shared: false, used: 23_000, cap: 23_500 },
     ]);
   });
 
   it("adds a syndicate the player set a rank goal for without having joined it", () => {
     const rows = standingToday(ENTRIES, INV, now, now, { SolarisSyndicate: 2 });
     expect(rows.map((row) => row.key)).toEqual(["aligned", "CetusSyndicate", "SolarisSyndicate"]);
-    expect(rows[2]).toMatchObject({ earned: 0, cap: 23_500 });
+    expect(rows[2]).toMatchObject({ used: 0, cap: 23_500 });
   });
 
   it("starts over at the daily reset when the inventory predates it", () => {
     const rows = standingToday(ENTRIES, INV, tomorrow, now, {});
-    expect(rows.map((row) => row.earned)).toEqual([0, 0]);
+    expect(rows.map((row) => row.used)).toEqual([0, 0]);
   });
 
   it("returns nothing without an inventory", () => {

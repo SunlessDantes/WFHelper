@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-
   import ThemedButton from "../ThemedButton.svelte";
   import { locale, tr } from "../../lib/i18n.js";
   import { writtenToday } from "../../lib/syndicates/overview.js";
@@ -16,12 +14,8 @@
 
   const { nowMs, rows }: Props = $props();
 
-  onMount(() => {
-    void ensureSyndicateWiki();
-  });
-
   // Before the first sync of the day the pools read as full, which is right for
-  // the reset but blind to anything earned since without a sync.
+  // the reset but blind to any cap used since without a sync.
   const stale = $derived(!writtenToday(nowMs, $inventoryModifiedAt));
 
   function amount(value: number): string {
@@ -51,7 +45,7 @@
       <div
         class="standing-row"
         data-standing-row={row.key}
-        class:standing-row--full={row.earned >= row.cap}
+        class:standing-row--full={row.used >= row.cap}
       >
         <span class="standing-name" title={row.names.join(", ")}>
           {row.shared ? $tr("dailies.standingToday.aligned") : row.names[0]}
@@ -60,14 +54,11 @@
           {/if}
         </span>
         <div class="standing-bar">
-          <div
-            class="standing-fill"
-            style="width: {Math.min(1, row.earned / row.cap) * 100}%"
-          ></div>
+          <div class="standing-fill" style="width: {Math.min(1, row.used / row.cap) * 100}%"></div>
         </div>
         <span class="standing-amount">
           {$tr("dailies.standingToday.amount", {
-            earned: amount(row.earned),
+            used: amount(row.used),
             cap: amount(row.cap),
           })}
         </span>

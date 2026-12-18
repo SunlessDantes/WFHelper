@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+
   import { standingToday } from "../../lib/syndicates/standingToday.js";
   import { syndicateGoals } from "../../stores/syndicateGoals.js";
-  import { syndicateWiki } from "../../stores/syndicateWiki.js";
+  import { ensureSyndicateWiki, syndicateWiki } from "../../stores/syndicateWiki.js";
   import CollapsibleSection from "../CollapsibleSection.svelte";
   import { nextDailyResetUtc, nextWeeklyResetUtc, parseIsoDate, timeTo } from "../../lib/format.js";
   import { locale, tr, type MessageKey, type Translator } from "../../lib/i18n.js";
@@ -182,6 +184,12 @@
   function vendorWeaponNames(kind: "coda" | "tenet"): string[] {
     return kind === "coda" ? codaBatch(nowMs).weapons : TENET_MELEE_STOCK;
   }
+
+  // Search reads these names, so the list loads here, not only when the standing
+  // strip is expanded; a collapsed Daily section would otherwise match nothing.
+  onMount(() => {
+    void ensureSyndicateWiki();
+  });
 
   // One derivation feeds both the strip under the standing task and its search.
   const standingRows = $derived(
