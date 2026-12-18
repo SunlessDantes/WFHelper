@@ -20,6 +20,11 @@ export function normalizeSubtype(value: string | null | undefined): string | nul
   return !trimmed || trimmed === "regular" ? null : trimmed;
 }
 
+/** How a whisper words a listing's variant; only the Atragraph mod variant is worded. */
+export function whisperVariantSuffix(subtype: string | null | undefined): string {
+  return normalizeSubtype(subtype) === "atragraph" ? " (Atragraph)" : "";
+}
+
 export interface UnitPricedListing {
   /** Price of ONE trade, exactly as WFM lists it. A bulk order hands over
    *  `perTrade` items for it, so only `unitPlatinum` compares across orders. */
@@ -140,7 +145,8 @@ export function parseOrderRank(order: Record<string, unknown>): number | null {
   return Math.floor(rankRaw);
 }
 
-function parseStarCount(value: unknown): number | undefined {
+/** A socketed-star count off an order; undefined unless it is a whole number >= 0. */
+export function parseStarCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 

@@ -2,6 +2,7 @@
 // (device-local) never leaves the machine.
 
 import { TAG_TO_WFM_URL_NAME } from "./wfmRivenVocabulary";
+import { whisperVariantSuffix } from "./wfmOrders";
 
 export const MARKET_ALERT_SCHEMA_VERSION = 1;
 
@@ -174,7 +175,8 @@ export function formatRivenDisplayName(weaponName: string, rivenSuffix?: string)
 }
 
 /** Builds a warframe.market trade whisper without bracketed chat links. `platinum`
- *  is the price of one trade; a bundle (`perTrade` > 1) says so like Browse does. */
+ *  is the price of one trade; a bundle (`perTrade` > 1), the variant and the Ayatan
+ *  `stars` text (see ayatanWhisperStars) are worded like Browse does. */
 export function buildMarketAlertWhisper(params: {
   seller: string;
   itemName: string;
@@ -182,6 +184,8 @@ export function buildMarketAlertWhisper(params: {
   action?: "buy" | "sell";
   perTrade?: number;
   rank?: number | null;
+  subtype?: string | null;
+  stars?: string;
 }): string | undefined {
   const seller = params.seller.trim();
   const itemName = stripBrackets(params.itemName);
@@ -190,9 +194,11 @@ export function buildMarketAlertWhisper(params: {
     return undefined;
   }
   const verb = params.action === "sell" ? "sell" : "buy";
+  const variantSuffix = whisperVariantSuffix(params.subtype);
   const rankSuffix = params.rank != null ? ` (Rank ${params.rank})` : "";
+  const starsSuffix = params.stars ? ` ${params.stars}` : "";
   const count = params.perTrade != null && params.perTrade > 1 ? ` x${params.perTrade}` : "";
-  return `/w ${seller} Hi! I want to ${verb}: "${itemName}${rankSuffix}"${count} for ${platinum} platinum. (warframe.market via WFHelper)`;
+  return `/w ${seller} Hi! I want to ${verb}: "${itemName}${variantSuffix}${rankSuffix}${starsSuffix}"${count} for ${platinum} platinum. (warframe.market via WFHelper)`;
 }
 
 interface MarketAlertSchedulerHealth {

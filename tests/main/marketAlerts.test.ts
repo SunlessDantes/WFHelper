@@ -143,6 +143,9 @@ interface OrderSpec {
   visible?: boolean;
   perTrade?: number;
   rank?: number;
+  subtype?: string;
+  amberStars?: number;
+  cyanStars?: number;
   platform?: string;
   legacyPlatform?: string;
   crossplay?: boolean;
@@ -158,6 +161,9 @@ function ordersPayload(specs: OrderSpec[]): unknown {
       visible: spec.visible ?? true,
       ...(spec.perTrade !== undefined ? { perTrade: spec.perTrade } : {}),
       ...(spec.rank !== undefined ? { rank: spec.rank } : {}),
+      ...(spec.subtype !== undefined ? { subtype: spec.subtype } : {}),
+      ...(spec.amberStars !== undefined ? { amberStars: spec.amberStars } : {}),
+      ...(spec.cyanStars !== undefined ? { cyanStars: spec.cyanStars } : {}),
       ...(spec.legacyPlatform ? { platform: spec.legacyPlatform } : {}),
       user: {
         ingameName: spec.owner ?? "OtherUser",
@@ -1694,8 +1700,13 @@ describe("hit whisper formatting", () => {
 describe("item whispers for bundles and ranks", () => {
   const TAIL = "platinum. (warframe.market via WFHelper)";
 
-  async function fireItemRule(side: "sell" | "buy", order: OrderSpec): Promise<string | undefined> {
-    mocks.catalogSlugMock.mockResolvedValue({ item_name: "Energy Nexus" });
+  async function fireItemRule(
+    side: "sell" | "buy",
+    order: OrderSpec,
+    slug = "energy_nexus",
+    itemName = "Energy Nexus",
+  ): Promise<string | undefined> {
+    mocks.catalogSlugMock.mockResolvedValue({ item_name: itemName });
     mocks.requestV2Mock.mockResolvedValue(
       ordersPayload([{ id: "ord-1", owner: "ModVendor", type: side, ...order }]),
     );
@@ -1703,13 +1714,57 @@ describe("item whispers for bundles and ranks", () => {
       itemRuleRaw({
         id: `rule-${side}`,
         name: "Energy Nexus",
-        item: { itemUrlName: "energy_nexus", side },
+        item: { itemUrlName: slug, side },
       }),
     );
     initEngine();
     await runMarketAlertTickForTest();
     return getMarketAlertHits()[0]?.whisper;
   }
+
+  it("names the Atragraph variant like Browse", async () => {
+    expect(await fireItemRule("sell", { platinum: 25, rank: 10, subtype: "atragraph" })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus (Atragraph) (Rank 10)" for 25 ${TAIL}`,
+    );
+  });
+
+  it("leaves a regular listing plain", async () => {
+    expect(await fireItemRule("sell", { platinum: 25, rank: 10, subtype: "regular" })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus (Rank 10)" for 25 ${TAIL}`,
+    );
+  });
+
+  it("does not word a relic refinement, as Browse does not", async () => {
+    expect(
+      await fireItemRule("sell", { platinum: 5, subtype: "radiant" }, "axi_a1", "Axi A1"),
+    ).toBe(`/w ModVendor Hi! I want to buy: "Axi A1" for 5 ${TAIL}`);
+  });
+
+  it("words the stars of a socketed Ayatan sculpture like Browse", async () => {
+    const order = { platinum: 40, cyanStars: 2, amberStars: 1 };
+    expect(
+      await fireItemRule("sell", order, "ayatan_anasa_sculpture", "Ayatan Anasa Sculpture"),
+    ).toBe(
+      `/w ModVendor Hi! I want to buy: "Ayatan Anasa Sculpture (2 cyan, 1 amber)" for 40 ${TAIL}`,
+    );
+  });
+
+  it("leaves an unsocketed Ayatan sculpture plain", async () => {
+    expect(
+      await fireItemRule(
+        "sell",
+        { platinum: 40 },
+        "ayatan_anasa_sculpture",
+        "Ayatan Anasa Sculpture",
+      ),
+    ).toBe(`/w ModVendor Hi! I want to buy: "Ayatan Anasa Sculpture" for 40 ${TAIL}`);
+  });
+
+  it("ignores star fields on an item that is not a sculpture", async () => {
+    expect(await fireItemRule("sell", { platinum: 40, cyanStars: 2, amberStars: 1 })).toBe(
+      `/w ModVendor Hi! I want to buy: "Energy Nexus" for 40 ${TAIL}`,
+    );
+  });
 
   it("names the bundle count when a sell order hands over six items per trade", async () => {
     expect(await fireItemRule("sell", { platinum: 30, quantity: 12, perTrade: 6 })).toBe(
@@ -1869,6 +1924,61 @@ describe("riven notification formatting", () => {
     expect(payload?.title).toBe("50p starting bid - Riven: Rubico (+1 more)");
     expect(payload?.body.split("\n")).toHaveLength(4);
     expect(payload?.body).not.toContain("more");
+  });
+
+  async function fireRankCase(omitRank: boolean): Promise<void> {
+    const payload = auctionPayload([{ id: "rank-case", modRank: 0 }]) as {
+      payload: { auctions: Array<{ item: Record<string, unknown> }> };
+    };
+    if (omitRank) delete payload.payload.auctions[0].item.mod_rank;
+    mocks.requestMock.mockResolvedValue(payload);
+    saveOk(rivenRuleRaw({ name: "Rubico" }));
+    initEngine();
+    await runMarketAlertTickForTest();
+  }
+
+  it("grades an auction that omits its rank as unranked, not as rank 0", async () => {
+    await fireRankCase(true);
+    expect(vi.mocked(gradeWfmContract).mock.calls[0]?.[0].modRank).toBeNull();
+  });
+
+  it("still grades an explicit rank 0 as rank 0", async () => {
+    await fireRankCase(false);
+    expect(vi.mocked(gradeWfmContract).mock.calls[0]?.[0].modRank).toBe(0);
+  });
+
+  it("shows ? for a stat the auction gives no value for instead of grading it as 0", async () => {
+    const payload = auctionPayload([{ id: "no-value" }]) as {
+      payload: { auctions: Array<{ item: { attributes: Array<Record<string, unknown>> } }> };
+    };
+    delete payload.payload.auctions[0].item.attributes[0].value;
+    mocks.requestMock.mockResolvedValue(payload);
+    saveOk(rivenRuleRaw({ name: "Rubico" }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const call = vi.mocked(gradeWfmContract).mock.calls[0]?.[0];
+    expect(call?.stats.find((stat) => stat.name === "critical_chance")?.value).toBeNull();
+    const lines = mocks.dispatchMock.mock.calls[0]?.[0].body.split("\n") ?? [];
+    expect(lines[0]).toBe("Critical Chance ?");
+    expect(lines[1]).toMatch(/^Critical Damage (S|[ABC][+-]?|F)$/);
+  });
+
+  it("keeps and records every hit when grading throws, with the ungraded notification", async () => {
+    vi.mocked(gradeWfmContract).mockImplementationOnce(() => {
+      throw new Error("malformed good-rolls cache");
+    });
+    mocks.requestMock.mockResolvedValue(auctionPayload([{ id: "t1" }, { id: "t2" }]));
+    saveOk(rivenRuleRaw({ name: "Rubico" }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const recorded = getMarketAlertHits();
+    expect(recorded).toHaveLength(2);
+    const payload = mocks.dispatchMock.mock.calls[0]?.[0];
+    expect(payload?.title).toBe("100p - Riven: Rubico (+1 more)");
+    expect(payload?.body).toBe(recorded.find((hit) => hit.url.endsWith("/t1"))?.detail);
+    expect(getMarketAlertEngineStatus().lastError).toBeNull();
   });
 
   it("uses the price-first graded notification format when test-firing a riven rule", async () => {

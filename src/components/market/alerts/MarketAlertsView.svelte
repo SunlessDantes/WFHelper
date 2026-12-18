@@ -3,6 +3,7 @@
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
   import { tr } from "../../../lib/i18n.js";
   import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
+  import { readLiveAlertState } from "../../../lib/marketAlerts/liveRefresh.js";
   import { persistedString } from "../../../lib/persistence.js";
   import { addToast } from "../../../stores/toasts.js";
   import { itemDb, parsedItems, wfmItems } from "../../../stores/data.js";
@@ -59,13 +60,16 @@
     status = engineStatus;
   }
 
-  async function refreshLive(): Promise<void> {
-    const [hitList, engineStatus] = await Promise.all([
-      invoke("marketAlertsGetHits"),
-      invoke("marketAlertsStatus"),
-    ]);
-    hits = hitList;
-    status = engineStatus;
+  /** True when the hits read succeeded; a failed status call no longer drops the hits. */
+  async function refreshLive(): Promise<boolean> {
+    const live = await readLiveAlertState(
+      () => invoke("marketAlertsGetHits"),
+      () => invoke("marketAlertsStatus"),
+    );
+    if (live.status) status = live.status;
+    if (!live.hits) return false;
+    hits = live.hits;
+    return true;
   }
 
   $effect(() => {
@@ -91,16 +95,16 @@
     if (!match) {
       if (requestedRefreshForHitId !== targetId) {
         requestedRefreshForHitId = targetId;
-        // One refresh is the last look: an id still missing after it is gone for good.
-        void refreshLive()
-          .catch(() => undefined)
-          .then(() => {
-            if ($pendingMarketAlertHitId !== targetId) return;
-            if (hits.some((hit) => hit.id === targetId)) return;
-            requestedRefreshForHitId = "";
-            pendingMarketAlertHitId.set(null);
-            addToast({ level: "info", message: $tr("marketAlerts.hitGone") });
-          });
+        // A successful read that still lacks the id is the last look. A failed read
+        // keeps the id pending; the next poll that changes `hits` asks once more.
+        void refreshLive().then((read) => {
+          if ($pendingMarketAlertHitId !== targetId) return;
+          if (hits.some((hit) => hit.id === targetId)) return;
+          requestedRefreshForHitId = "";
+          if (!read) return;
+          pendingMarketAlertHitId.set(null);
+          addToast({ level: "info", message: $tr("marketAlerts.hitGone") });
+        });
       }
       return;
     }

@@ -30,7 +30,9 @@ import {
   parseOrderStatus,
   parseOrderType,
   parseOrderUserName,
+  parseStarCount,
 } from "../config/shared/wfmOrders";
+import { ayatanSculptureBySlug, ayatanWhisperStars } from "../config/shared/ayatanEndo";
 import {
   DEFAULT_MARKET_ALERT_BINDING,
   MARKET_ALERT_HISTORY_MAX,
@@ -292,11 +294,19 @@ interface AuctionView {
   platinum: number;
   masteryLevel: number;
   modRank: number;
+  /** The rank the auction states; null when it omits it, which is not rank 0. */
+  statedModRank: number | null;
   rerolls: number;
   polarity: string;
   /** No buyout price: `platinum` is the opening bid, not an asking price. */
   bidOnly: boolean;
-  attributes: Array<{ urlName: string; value: number; positive: boolean }>;
+  attributes: Array<{
+    urlName: string;
+    value: number;
+    /** The value the auction states; null when it omits it, which is not 0. */
+    rawValue: number | null;
+    positive: boolean;
+  }>;
 }
 
 function num(value: unknown, fallback = 0): number {
@@ -325,6 +335,7 @@ function parseAuctionViews(raw: unknown): AuctionView[] {
         attributes.push({
           urlName: attr.url_name,
           value: num(attr.value),
+          rawValue: typeof attr.value === "number" ? attr.value : null,
           positive: attr.positive !== false,
         });
       }
@@ -339,6 +350,7 @@ function parseAuctionViews(raw: unknown): AuctionView[] {
       platinum: hasBuyout ? num(entry.buyout_price) : num(entry.starting_price),
       masteryLevel: num(item.mastery_level),
       modRank: num(item.mod_rank),
+      statedModRank: typeof item.mod_rank === "number" ? item.mod_rank : null,
       rerolls: num(item.re_rolls),
       polarity: typeof item.polarity === "string" ? item.polarity.toLowerCase() : "",
       bidOnly: !hasBuyout,
@@ -527,13 +539,31 @@ interface HitNotification {
   body: string;
 }
 
+function rivenNotificationTitle(rule: MarketAlertRule, auction: AuctionView): string {
+  const price = `${auction.platinum}p${auction.bidOnly ? " starting bid" : ""}`;
+  return `${price} - Riven: ${rule.name}`;
+}
+
+/** A grading failure must not cost the rule its hits: fall back to the plain detail. */
+function safeRivenNotification(
+  rule: MarketAlertRule,
+  auction: AuctionView,
+  hit: MarketAlertHit,
+): HitNotification {
+  try {
+    return rivenNotification(rule, auction, hit);
+  } catch (err) {
+    log.warn(`Riven notification for rule ${rule.id} failed: ${normalizeErrorMessage(err)}`);
+    return { title: rivenNotificationTitle(rule, auction), body: hit.detail };
+  }
+}
+
 function rivenNotification(
   rule: MarketAlertRule,
   auction: AuctionView,
   hit: MarketAlertHit,
 ): HitNotification {
-  const price = `${auction.platinum}p${auction.bidOnly ? " starting bid" : ""}`;
-  const title = `${price} - Riven: ${rule.name}`;
+  const title = rivenNotificationTitle(rule, auction);
   if (auction.attributes.length === 0) return { title, body: hit.detail };
   const ordered = [
     ...auction.attributes.filter((attr) => attr.positive),
@@ -543,11 +573,11 @@ function rivenNotification(
   const graded = weaponSlug
     ? gradeWfmContract({
         weaponName: weaponSlug,
-        modRank: auction.modRank,
+        modRank: auction.statedModRank,
         stats: ordered.map((attr) => ({
           name: attr.urlName,
           positive: attr.positive,
-          value: attr.value,
+          value: attr.rawValue,
         })),
       })
     : null;
@@ -569,6 +599,10 @@ interface OrderView {
   quantity: number;
   perTrade: number;
   rank: number | null;
+  subtype: string | null;
+  /** Socketed Ayatan stars; only sculpture orders carry them. */
+  amberStars?: number;
+  cyanStars?: number;
 }
 
 // Reads both envelopes: v2 `{ data: [...] }` plus v1 field names, for fixtures.
@@ -587,6 +621,8 @@ function parseOrderViews(raw: unknown): OrderView[] {
     const side = parseOrderType(entry);
     if (!side) continue;
     const quantity = num(entry.quantity, 1);
+    const amberStars = parseStarCount(entry.amberStars);
+    const cyanStars = parseStarCount(entry.cyanStars);
     out.push({
       id: entry.id,
       owner: parseOrderUserName(entry),
@@ -596,6 +632,9 @@ function parseOrderViews(raw: unknown): OrderView[] {
       quantity,
       perTrade: normalizePerTrade(entry.perTrade ?? entry.per_trade, quantity),
       rank: parseOrderRank(entry),
+      subtype: typeof entry.subtype === "string" && entry.subtype ? entry.subtype : null,
+      ...(amberStars !== undefined ? { amberStars } : {}),
+      ...(cyanStars !== undefined ? { cyanStars } : {}),
     });
   }
   return out;
@@ -641,6 +680,8 @@ function itemHit(
     action: order.side === "sell" ? "buy" : "sell",
     perTrade: order.perTrade,
     rank: order.rank,
+    subtype: order.subtype,
+    stars: ayatanSculptureBySlug(match.itemUrlName) ? ayatanWhisperStars(order) : "",
   });
   const hit: MarketAlertHit = {
     id: randomUUID(),
@@ -745,7 +786,7 @@ async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<
     return {
       hits: builtHits,
       notification: matched[0]
-        ? rivenNotification(rule, matched[0].auction, builtHits[0])
+        ? safeRivenNotification(rule, matched[0].auction, builtHits[0])
         : undefined,
       keys: matched.map((k) => k.key),
       candidates: auctions.length,

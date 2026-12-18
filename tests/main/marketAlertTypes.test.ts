@@ -448,6 +448,28 @@ describe("buildMarketAlertWhisper", () => {
     );
   });
 
+  it("words the Atragraph variant before the rank and the stars last", () => {
+    expect(buildMarketAlertWhisper({ ...base, subtype: "atragraph" })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Atragraph)" for 25 ${tail}`,
+    );
+    expect(
+      buildMarketAlertWhisper({
+        ...base,
+        subtype: "atragraph",
+        rank: 3,
+        stars: "(1 cyan, 2 amber)",
+      }),
+    ).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Atragraph) (Rank 3) (1 cyan, 2 amber)" for 25 ${tail}`,
+    );
+  });
+
+  it("leaves regular, relic and missing subtypes unmarked", () => {
+    for (const subtype of ["regular", "radiant", "intact", "", null]) {
+      expect(buildMarketAlertWhisper({ ...base, subtype })).toBe(buildMarketAlertWhisper(base));
+    }
+  });
+
   it("leaves a single trade and a missing rank unmarked", () => {
     expect(buildMarketAlertWhisper({ ...base, perTrade: 1, rank: null })).toBe(
       buildMarketAlertWhisper(base),
