@@ -82,16 +82,15 @@
   widgetId="widget.customTimers"
   loading={!loaded}
   errorKey={failed ? "customTimers.loadFailed" : null}
-  empty={upcoming.length === 0}
-  emptyKey={storeWarning ??
-    (timers.length === 0 ? "customTimers.empty" : "dashboard.timers.allOff")}
+  empty={upcoming.length === 0 && !storeWarning}
+  emptyKey={timers.length === 0 ? "customTimers.empty" : "dashboard.timers.allOff"}
   overflow={upcoming.length - shown.length}
 >
   {#snippet subtitle()}
     {#if !failed && upcoming.length > 0 && muted}
       <p class="m-0 text-xs text-warning" data-widget-muted>{$tr("customTimers.muted")}</p>
     {/if}
-    {#if !failed && upcoming.length > 0 && storeWarning}
+    {#if !failed && storeWarning}
       <p class="m-0 text-xs text-warning" data-widget-store={store}>{$tr(storeWarning)}</p>
     {/if}
     {#if off > 0 && !failed}

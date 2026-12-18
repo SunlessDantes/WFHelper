@@ -157,9 +157,10 @@ test("the timer card warns when the timer file was recovered or is locked", asyn
     );
     await page.reload();
     await openDashboard(page);
-    const empty = page.locator('[data-widget-empty="widget.customTimers"]');
-    await expect(empty).toContainText("could not be read or backed up");
-    await expect(empty).not.toContainText("No timers yet");
+    const locked = page.locator('[data-widget="widget.customTimers"] [data-widget-store="locked"]');
+    await expect(locked).toContainText("could not be read or backed up");
+    await expect(locked).toHaveClass(/\btext-warning\b/);
+    await expect(page.locator('[data-widget-empty="widget.customTimers"]')).toHaveCount(0);
     await shoot(page, "dashboard-timers-locked");
   } finally {
     await closeElectronTestHarness(harness);
