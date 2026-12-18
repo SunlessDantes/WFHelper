@@ -4,12 +4,15 @@ import {
   buildMasteryRoadmap,
   componentMarketSlug,
   componentPartState,
+  componentBuildingUnits,
   estimateMasteryPurchaseCost,
+  foundryUnitsByProduct,
   masteryBuildReadiness,
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
   roadmapResourcesShort,
+  type MasteryComponentPrice,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
 import type { ComponentInfo, ItemDbEntry } from "../../../src/types/inventory.js";
@@ -668,7 +671,7 @@ describe("farmed resources in the roadmap", () => {
       estimateMasteryPurchaseCost(
         60,
         [{ name: "Blueprint", owned: true }, { name: "Blade", owned: false }, cellsShort],
-        (component) => (component.name === "Blade" ? 9 : null),
+        (component) => (component.name === "Blade" ? 9 : "unlisted"),
       ),
     ).toBe(9);
   });
@@ -902,8 +905,12 @@ describe("tradable resources in the platinum estimate", () => {
     ownedCount: 0,
     resource: true,
   };
-  const price = (prices: Record<string, number>) => (component: { name: string }) =>
-    prices[component.name] ?? null;
+  // Priced names return their price. `listed` names are market-listed with no cached
+  // price (null); anything else is not sold on the market at all.
+  const price =
+    (prices: Record<string, number>, listed: string[] = []) =>
+    (component: { name: string }): MasteryComponentPrice =>
+      prices[component.name] ?? (listed.includes(component.name) ? null : "unlisted");
 
   it("prices missing market-listed gems at price times count", () => {
     const components = [{ name: "Blueprint", owned: true }, gems];
@@ -945,15 +952,61 @@ describe("tradable resources in the platinum estimate", () => {
     ).toBeNull();
   });
 
-  it("gives no estimate when the only missing resources are partly unpriced", () => {
-    // A gems-only total would pass for the whole cost while the cells stay unpriced.
+  it("prices only the gems when the cells beside them are not market-listed", () => {
     expect(
       estimateMasteryPurchaseCost(
         null,
         [{ name: "Blueprint", owned: true }, gems, cells],
         price({ "Purified Heciphron": 12 }),
       ),
+    ).toBe(120);
+  });
+
+  it("gives no estimate when only unlisted resources are missing", () => {
+    expect(
+      estimateMasteryPurchaseCost(null, [{ name: "Blueprint", owned: true }, cells], price({})),
     ).toBeNull();
+  });
+
+  // Arum Spinosa: a Rivet and cut gems. The Rivet price alone would pass for the whole cost.
+  it("gives no estimate for a priced part plus a listed gem with no cached price", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, gems],
+        price({ Rivet: 9 }, ["Purified Heciphron"]),
+      ),
+    ).toBeNull();
+  });
+
+  it("gives no estimate when only a listed gem is missing and its price is unknown", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blueprint", owned: true }, gems],
+        price({}, ["Purified Heciphron"]),
+      ),
+    ).toBeNull();
+  });
+
+  it("sums a priced part and a priced gem", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, gems],
+        price({ Rivet: 9, "Purified Heciphron": 12 }, ["Purified Heciphron"]),
+      ),
+    ).toBe(129);
+  });
+
+  it("prices a part and leaves unlisted Orokin Cells out beside it", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, cells],
+        price({ Rivet: 9 }),
+      ),
+    ).toBe(9);
   });
 
   it("keeps a resource-only item in Easy and also lists it under platinum when priced", () => {
@@ -1021,5 +1074,100 @@ describe("items short only on resources", () => {
     ]);
 
     expect(roadmap.platinum).toEqual([]);
+  });
+});
+
+describe("Foundry units for a pending component", () => {
+  // Vitrica needs 10 Purified Heciphron; one Foundry batch of it yields 10.
+  const HECIPHRON = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+  const HECIPHRON_BP = "/Lotus/Types/Recipes/Components/PurifiedHeciphronBlueprint";
+  const batch = (
+    productUniqueName: string | null = HECIPHRON,
+    uniqueName: string | null = null,
+  ) => ({
+    productUniqueName,
+    uniqueName,
+  });
+  const recipeDb = (num?: number): Record<string, ItemDbEntry> => ({
+    [HECIPHRON]: {
+      name: "Purified Heciphron",
+      recipe: { buildPrice: 0, buildTime: 0, ...(num == null ? {} : { num }), ingredients: [] },
+    } as unknown as ItemDbEntry,
+  });
+  const gems = (buildingUnits: number | null): ComponentInfo => ({
+    name: "Purified Heciphron",
+    uniqueName: HECIPHRON,
+    itemCount: 10,
+    ownedCount: 0,
+    resource: true,
+    ...(buildingUnits == null ? {} : { building: true, buildingUnits }),
+  });
+  // The view's wiring: units index, then the per-component sum.
+  const unitsFor = (
+    building: Array<{ productUniqueName: string | null; uniqueName: string | null }>,
+    db: Record<string, ItemDbEntry>,
+    uniqueName = HECIPHRON,
+  ) => {
+    const units = foundryUnitsByProduct(building, db);
+    return componentBuildingUnits(uniqueName, units, units);
+  };
+  const shortCount = (buildingUnits: number | null) =>
+    roadmapResourcesShort({ access: "platinum", components: [gems(buildingUnits)] }).map(
+      ({ count }) => count,
+    );
+
+  it("clears the shortfall with one pending ten-unit batch", () => {
+    const units = unitsFor([batch()], recipeDb(10));
+
+    expect(units).toBe(10);
+    expect(shortCount(units)).toEqual([]);
+  });
+
+  it("leaves the remainder when the pending batch is smaller than the need", () => {
+    const units = unitsFor([batch()], recipeDb(4));
+
+    expect(units).toBe(4);
+    expect(shortCount(units)).toEqual([6]);
+  });
+
+  it("adds up two pending entries for the same product", () => {
+    const units = unitsFor([batch(), batch()], recipeDb(4));
+
+    expect(units).toBe(8);
+    expect(shortCount(units)).toEqual([2]);
+  });
+
+  it("counts one per entry when the product has no recipe output count", () => {
+    expect(unitsFor([batch(), batch()], recipeDb())).toBe(2);
+    expect(unitsFor([batch()], {})).toBe(1);
+    expect(unitsFor([batch()], recipeDb(0))).toBe(1);
+  });
+
+  it("reads the output count from the blueprint when the product has none", () => {
+    const db = {
+      [HECIPHRON_BP]: { name: "Blueprint", recipe: { num: 5 } } as unknown as ItemDbEntry,
+    };
+
+    expect(unitsFor([batch(HECIPHRON, HECIPHRON_BP)], db)).toBe(5);
+  });
+
+  it("ignores a pending entry without a product", () => {
+    expect(unitsFor([batch(null)], recipeDb(10))).toBeNull();
+  });
+
+  it("matches a Component part against a Blueprint product and the reverse", () => {
+    const COMPONENT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisComponent";
+    const BLUEPRINT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisBlueprint";
+
+    expect(unitsFor([batch(BLUEPRINT)], {}, COMPONENT)).toBe(1);
+    expect(unitsFor([batch(COMPONENT)], {}, BLUEPRINT)).toBe(1);
+    expect(unitsFor([batch(BLUEPRINT)], {}, "/Lotus/Types/Recipes/Other")).toBeNull();
+  });
+
+  it("sums both aliases when the Component and the Blueprint are each pending", () => {
+    const COMPONENT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisComponent";
+    const BLUEPRINT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisBlueprint";
+
+    expect(unitsFor([batch(BLUEPRINT), batch(COMPONENT)], {}, COMPONENT)).toBe(2);
   });
 });

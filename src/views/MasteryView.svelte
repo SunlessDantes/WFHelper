@@ -38,7 +38,6 @@
     componentOwnership,
   } from "../stores/data.js";
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
-  import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
   import { isRecipeResource } from "../lib/inventory/partConsumers.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
@@ -46,7 +45,9 @@
   import {
     buildMasteryRoadmap,
     componentPartState,
+    componentBuildingUnits,
     estimateMasteryPurchaseCost,
+    foundryUnitsByProduct,
     componentMarketSlug,
     isComponentHeld,
     masteryBuildReadiness,
@@ -345,25 +346,12 @@
   ): {
     byUnique: SvelteMap<string, FoundryStatus>;
     byName: SvelteMap<string, FoundryStatus>;
-    unitsByUnique: SvelteMap<string, number>;
+    unitsByUnique: Map<string, number>;
   } {
     const byUnique = new SvelteMap<string, FoundryStatus>();
     const byName = new SvelteMap<string, FoundryStatus>();
-    // One pending entry is one batch, and a resource batch yields several units.
-    const unitsByUnique = new SvelteMap<string, number>();
     const now = Date.now();
     for (const b of foundry.building) {
-      if (b.productUniqueName) {
-        const num =
-          db?.[b.productUniqueName]?.recipe?.num ??
-          (b.uniqueName ? db?.[b.uniqueName]?.recipe?.num : undefined) ??
-          1;
-        const units = Number.isFinite(num) && num > 0 ? num : 1;
-        unitsByUnique.set(
-          b.productUniqueName,
-          (unitsByUnique.get(b.productUniqueName) ?? 0) + units,
-        );
-      }
       const status: FoundryStatus =
         b.endDate && b.endDate.getTime() <= now ? "claimable" : "in-progress";
       if (b.productUniqueName && byUnique.get(b.productUniqueName) !== "claimable") {
@@ -372,7 +360,7 @@
       const nameKey = b.name.trim().toLowerCase();
       if (nameKey && byName.get(nameKey) !== "claimable") byName.set(nameKey, status);
     }
-    return { byUnique, byName, unitsByUnique };
+    return { byUnique, byName, unitsByUnique: foundryUnitsByProduct(foundry.building, db) };
   }
 
   function foundryStatusFor(
@@ -442,20 +430,16 @@
           : undefined;
       const components = (item.components || []).map((comp) => {
         // Sets name a part ...Component while the foundry builds ...Blueprint.
-        const keys = comp.uniqueName
-          ? componentUniqueNameAliases(comp.uniqueName).filter((un) => foundry.byUnique.has(un))
-          : [];
-        const buildingUnits = keys.reduce(
-          (sum, un) => sum + (foundry.unitsByUnique.get(un) ?? 1),
-          0,
-        );
+        const buildingUnits = comp.uniqueName
+          ? componentBuildingUnits(comp.uniqueName, foundry.byUnique, foundry.unitsByUnique)
+          : null;
         const resource = comp.uniqueName
           ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
           : false;
         return {
           ...comp,
-          building: keys.length > 0,
-          ...(keys.length > 0 ? { buildingUnits } : {}),
+          building: buildingUnits != null,
+          ...(buildingUnits != null ? { buildingUnits } : {}),
           blueprintHeld: comp.uniqueName
             ? buildPartState(
                 { uniqueName: comp.uniqueName, count: comp.itemCount || 1 },
@@ -474,7 +458,8 @@
       const rootPrice = wfm?.url_name ? (getCachedPriceState(wfm.url_name)?.median ?? null) : null;
       const estimatedCost = estimateMasteryPurchaseCost(rootPrice, components, (component) => {
         const slug = componentMarketSlug(item.name, component, wfmLookup);
-        return slug ? (getCachedPriceState(slug)?.median ?? null) : null;
+        // No slug: the market never sells it. A slug with no cached price is only unknown.
+        return slug ? (getCachedPriceState(slug)?.median ?? null) : "unlisted";
       });
       return {
         ...item,

@@ -143,10 +143,20 @@ export function roadmapResourcesShort(
   return missingMasteryResources(item.components);
 }
 
+/** What the market says about one component: a median, `null` for a listed item whose
+ *  price is not cached (or expired), or "unlisted" for an item the market never sells. */
+export type MasteryComponentPrice = number | null | "unlisted";
+
+function isUsablePrice(price: MasteryComponentPrice): price is number {
+  return typeof price === "number" && Number.isFinite(price) && price > 0;
+}
+
 export function estimateMasteryPurchaseCost(
   rootPrice: number | null,
   components: MasteryRoadmapSourceItem["components"],
-  componentPrice: (component: MasteryRoadmapSourceItem["components"][number]) => number | null,
+  componentPrice: (
+    component: MasteryRoadmapSourceItem["components"][number],
+  ) => MasteryComponentPrice,
 ): number | null {
   if (components.length === 0) return rootPrice;
 
@@ -159,26 +169,57 @@ export function estimateMasteryPurchaseCost(
   let componentTotal = 0;
   for (const entry of missing) {
     const price = componentPrice(entry.component);
-    if (price == null || !Number.isFinite(price) || price <= 0) return null;
+    if (!isUsablePrice(price)) return null;
     componentTotal += price * entry.count;
   }
 
-  // A listed resource (a cut gem) is bought like a part. An unlisted one (Orokin
-  // Cells) is farmed and adds nothing, unless it is all that is missing: then a
-  // partial total would pass for the whole cost, so every resource must be priced.
-  let unpricedResource = false;
+  // A listed resource (a cut gem) is bought like a part, so an unknown price leaves
+  // the total partial and gives no estimate. An unlisted one (Orokin Cells) is
+  // farmed and adds nothing.
+  let pricedResource = false;
   for (const entry of resources) {
     const price = componentPrice(entry.component);
-    if (price == null || !Number.isFinite(price) || price <= 0) {
-      unpricedResource = true;
-      continue;
-    }
+    if (price === "unlisted") continue;
+    if (!isUsablePrice(price)) return null;
     componentTotal += price * entry.count;
+    pricedResource = true;
   }
-  if (missing.length === 0 && unpricedResource) return null;
+  // Nothing buyable is missing (only farmed resources), so there is no cost to quote.
+  if (missing.length === 0 && !pricedResource) return null;
 
   if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) return componentTotal;
   return Math.min(rootPrice, componentTotal);
+}
+
+/** Units a pending Foundry batch yields, per product. One entry is one batch, and a
+ *  resource batch makes several units (Purified Heciphron x10), so entries are not 1 each. */
+export function foundryUnitsByProduct(
+  building: ReadonlyArray<{ productUniqueName: string | null; uniqueName: string | null }>,
+  db: Record<string, ItemDbEntry> | null | undefined,
+): Map<string, number> {
+  const units = new Map<string, number>();
+  for (const batch of building) {
+    if (!batch.productUniqueName) continue;
+    const num =
+      db?.[batch.productUniqueName]?.recipe?.num ??
+      (batch.uniqueName ? db?.[batch.uniqueName]?.recipe?.num : undefined) ??
+      1;
+    const count = Number.isFinite(num) && num > 0 ? num : 1;
+    units.set(batch.productUniqueName, (units.get(batch.productUniqueName) ?? 0) + count);
+  }
+  return units;
+}
+
+/** Pending units of a component across its Component/Blueprint aliases; `null` when
+ *  none of them is in the Foundry. A product the index has no count for counts 1. */
+export function componentBuildingUnits(
+  uniqueName: string,
+  building: { has(uniqueName: string): boolean },
+  unitsByProduct: ReadonlyMap<string, number>,
+): number | null {
+  const keys = componentUniqueNameAliases(uniqueName).filter((un) => building.has(un));
+  if (keys.length === 0) return null;
+  return keys.reduce((sum, un) => sum + (unitsByProduct.get(un) ?? 1), 0);
 }
 
 export interface MasteryRoadmap {

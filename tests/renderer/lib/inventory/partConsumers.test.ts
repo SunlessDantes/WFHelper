@@ -215,6 +215,23 @@ describe("isRecipeResource", () => {
     expect(isRecipeResource(heciphron, { category: "Misc", type: "Key" })).toBe(false);
   });
 
+  it("reads the WFCD Eidolon Shard type and the Dull Button path", () => {
+    const shard = "/Lotus/Types/Gameplay/Eidolon/Resources/SentientShards/SentientShardCommonItem";
+    const dullButton = "/Lotus/Types/Items/MushroomJournal/PlainMushroomJournalItem";
+    expect(isCraftingResource(shard)).toBe(false);
+    expect(isCraftingResource(dullButton)).toBe(false);
+    expect(isRecipeResource(shard, { category: "Misc", type: "Eidolon Shard" })).toBe(true);
+    expect(isRecipeResource(dullButton, { category: "Misc", type: "Misc" })).toBe(true);
+  });
+
+  it("does not take every Misc/Misc entry for a resource", () => {
+    const cosmetic = "/Lotus/Types/Items/ShipDecos/SomeDecoItem";
+    expect(isRecipeResource(cosmetic, { category: "Misc", type: "Misc" })).toBe(false);
+    // The path alone is not enough outside Misc either.
+    const dullButton = "/Lotus/Types/Items/MushroomJournal/PlainMushroomJournalItem";
+    expect(isRecipeResource(dullButton, { category: "Warframes", type: "Misc" })).toBe(false);
+  });
+
   it("keeps the path rule when the catalog has no entry", () => {
     expect(isRecipeResource(CELL, undefined)).toBe(true);
     expect(isRecipeResource(PATHOS_CLAMP, undefined)).toBe(false);

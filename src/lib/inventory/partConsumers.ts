@@ -25,7 +25,19 @@ export function isCraftingResource(uniqueName: string): boolean {
 
 // WFCD files cut gems, alloys and fish parts under Misc with their own type, apart
 // from Resources: Purified Heciphron is "Misc"/"Cut Gem", Fersteel Alloy "Misc"/"Alloy".
-const RESOURCE_TYPES = new Set(["resource", "gem", "plant", "cut gem", "alloy", "fish part"]);
+const RESOURCE_TYPES = new Set([
+  "resource",
+  "gem",
+  "plant",
+  "cut gem",
+  "alloy",
+  "fish part",
+  "eidolon shard",
+]);
+
+// WFCD types Dull Button plain "Misc"/"Misc", so only its folder marks it; accepting
+// every Misc/Misc would pull in keys and cosmetics.
+const MISC_RESOURCE_PATH = /\/Items\/MushroomJournal\//i;
 
 /** A farmed recipe ingredient. The path pattern misses Pathos Clamp, Cetus Wisp and
  *  the Zariman and Entrati drops, so the catalog's own category and type decide too. */
@@ -39,7 +51,8 @@ export function isRecipeResource(uniqueName: string, entry: ItemDbEntry | undefi
   const type = String(entry?.type || "").toLowerCase();
   const catalogResource =
     category === "resource" ||
-    ((category === "resources" || category === "misc") && RESOURCE_TYPES.has(type));
+    ((category === "resources" || category === "misc") && RESOURCE_TYPES.has(type)) ||
+    (category === "misc" && MISC_RESOURCE_PATH.test(uniqueName));
   // The name heuristic tags Gyromag, Repeller and Atmo Systems as build parts; a
   // catalog resource classification outranks it.
   if (entry?.isBuildComponent === true && !catalogResource) return false;
