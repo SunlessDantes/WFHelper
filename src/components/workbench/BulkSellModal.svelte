@@ -455,7 +455,7 @@
       const summary = await loadQueueMarketData(targets, {
         isCancelled: () => marketAbort,
         isClosed: () => destroyed,
-        fetchBook: fetchRowBook,
+        fetchBook: (target) => fetchRowBook({ ...target, rank: null }),
         onRow: (target, book) => {
           if (destroyed) return;
           checkingPriceIds.delete(target.rowId);

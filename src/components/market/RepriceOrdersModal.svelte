@@ -62,7 +62,7 @@
   let rows = $state<RepriceRow[]>(
     buildRepriceRows(orders, (order) => marketItemLabel(order.itemName, $wfmItems, $itemDb)),
   );
-  let strategyId = $state<(typeof REPRICE_STRATEGY_IDS)[number]>("cheapest-minus-one");
+  let strategyId = $state<(typeof REPRICE_STRATEGY_IDS)[number]>("match-cheapest");
   let percentOffset = $state(-5);
   let averageCount = $state(BOUNDED_AVERAGE_DEFAULTS.count);
   let averageThreshold = $state(BOUNDED_AVERAGE_DEFAULTS.thresholdPercent);
@@ -186,7 +186,7 @@
     try {
       await loadQueueMarketData(pending, {
         isCancelled: () => cancelled,
-        fetchBook: fetchRowBook,
+        fetchBook: (target) => fetchRowBook({ ...target, rank: null }),
         onRow: (row, book) => {
           loaded += 1;
           const index = rows.findIndex((entry) => entry.rowId === row.rowId);
