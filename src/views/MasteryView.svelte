@@ -40,6 +40,7 @@
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
   import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
+  import { craftableProductNames, isCraftableProduct } from "../lib/inventory/foundryResources.js";
   import { isRecipeResource } from "../lib/inventory/partConsumers.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
   import { masteryProjectionSubtext } from "../lib/masteryProjection.js";
@@ -403,6 +404,9 @@
   $: foundryIndex = buildFoundryIndex($foundryData, $itemDb);
   $: subsumedFamilies = buildSubsumedFamilySet($inventoryData, $itemDb);
 
+  // Passed into hydrateMasteryItems so the $: below tracks it.
+  $: craftableProducts = craftableProductNames($foundryData.recipes, $componentOwnership, $itemDb);
+
   $: archonShards = parseArchonShards($inventoryData);
   $: archonSummary = summarizeArchonShards(archonShards);
 
@@ -425,6 +429,7 @@
     subsumed: Set<string>,
     ownership: Map<string, number>,
     db: typeof $itemDb,
+    craftable: ReadonlySet<string>,
   ) {
     if (!data) return [];
     return data.items.map((item) => {
@@ -449,6 +454,9 @@
           (sum, un) => sum + (foundry.unitsByUnique.get(un) ?? 1),
           0,
         );
+        const resource = comp.uniqueName
+          ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
+          : false;
         return {
           ...comp,
           building: keys.length > 0,
@@ -461,9 +469,11 @@
                 item.uniqueName,
               ) === "blueprint"
             : false,
-          resource: comp.uniqueName
-            ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
-            : false,
+          resource,
+          // Reusable blueprint and ore in hand: the player can start that batch now.
+          ...(resource && comp.uniqueName && isCraftableProduct(comp.uniqueName, craftable)
+            ? { craftable: true }
+            : {}),
         };
       });
       const partsOwned =
@@ -505,6 +515,7 @@
     subsumedFamilies,
     $componentOwnership,
     $itemDb,
+    craftableProducts,
   );
   $: filtered = applySharedFiltersAndSort(
     hydratedMasteryItems

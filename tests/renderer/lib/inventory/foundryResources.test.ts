@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  craftableProductNames,
   foundryClaimableProducts,
+  isCraftableProduct,
   isFoundryBuildClaimable,
 } from "../../../../src/lib/inventory/foundryResources.js";
-import type { FoundryBuildingItem, FoundryData } from "../../../../src/types/inventory.js";
+import type {
+  FoundryBuildingItem,
+  FoundryData,
+  FoundryRecipeItem,
+  ItemDbEntry,
+} from "../../../../src/types/inventory.js";
 
 const NOW = Date.UTC(2026, 0, 2, 12, 0, 0);
 
@@ -81,5 +88,55 @@ describe("foundryClaimableProducts", () => {
     expect(
       foundryClaimableProducts(foundry([building({ endDate: new Date(NOW - 1) })]), NOW).size,
     ).toBe(0);
+  });
+});
+
+describe("craftableProductNames", () => {
+  const ORE = "/Lotus/Types/Items/MiscItems/Ferrite";
+  const ALLOY = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
+  const ALLOY_BP = "/Lotus/Types/Recipes/Components/FersteelAlloyBlueprint";
+  const db: Record<string, ItemDbEntry> = {
+    [ALLOY]: {
+      name: "Fersteel Alloy",
+      recipe: { buildPrice: 0, buildTime: 0, num: 20, ingredients: [] },
+    },
+    [ALLOY_BP]: { name: "Fersteel Alloy Blueprint", reusableBlueprint: true },
+  };
+  const recipe = (overrides: Partial<FoundryRecipeItem> = {}): FoundryRecipeItem => ({
+    name: "Fersteel Alloy",
+    imageUrl: null,
+    count: 1,
+    uniqueName: ALLOY_BP,
+    productUniqueName: ALLOY,
+    isIngredient: true,
+    category: "Misc",
+    ingredients: [{ uniqueName: ORE, count: 800 }],
+    buildPrice: 0,
+    buildTime: 0,
+    ...overrides,
+  });
+
+  it("names the product of a held blueprint whose ore is in hand", () => {
+    const products = craftableProductNames([recipe()], new Map([[ORE, 1000]]), db);
+    expect([...products]).toEqual([ALLOY]);
+  });
+
+  it("leaves the product out when the ore falls short", () => {
+    expect(craftableProductNames([recipe()], new Map([[ORE, 100]]), db).size).toBe(0);
+  });
+
+  it("leaves out a recipe that names no product", () => {
+    const products = craftableProductNames(
+      [recipe({ productUniqueName: null })],
+      new Map([[ORE, 1000]]),
+      db,
+    );
+    expect(products.size).toBe(0);
+  });
+
+  it("matches a set's Component spelling to the Blueprint spelling", () => {
+    const names = new Set([ALLOY_BP]);
+    expect(isCraftableProduct(ALLOY_BP.replace(/Blueprint$/, "Component"), names)).toBe(true);
+    expect(isCraftableProduct("/Lotus/Other", names)).toBe(false);
   });
 });

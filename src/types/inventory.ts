@@ -43,6 +43,8 @@ export interface ComponentInfo {
   blueprintHeld?: boolean;
   /** A farmed resource, not a part: relics and the market never supply it. */
   resource?: boolean;
+  /** A resource whose own recipe chain can be built now from owned blueprints and materials. */
+  craftable?: boolean;
   drops?: DropInfo[];
   [key: string]: unknown;
 }

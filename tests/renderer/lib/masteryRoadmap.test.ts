@@ -884,3 +884,157 @@ describe("farmed resources in the roadmap", () => {
     });
   });
 });
+
+describe("tradable resources in the platinum estimate", () => {
+  const HECIPHRON = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+  const gems = {
+    name: "Purified Heciphron",
+    uniqueName: HECIPHRON,
+    itemCount: 10,
+    ownedCount: 0,
+    resource: true,
+  };
+  const cells = {
+    name: "Orokin Cell",
+    uniqueName: CELL,
+    itemCount: 5,
+    ownedCount: 0,
+    resource: true,
+  };
+  const price = (prices: Record<string, number>) => (component: { name: string }) =>
+    prices[component.name] ?? null;
+
+  it("prices missing market-listed gems at price times count", () => {
+    const components = [{ name: "Blueprint", owned: true }, gems];
+    expect(estimateMasteryPurchaseCost(null, components, price({ "Purified Heciphron": 12 }))).toBe(
+      120,
+    );
+    expect(estimateMasteryPurchaseCost(90, components, price({ "Purified Heciphron": 12 }))).toBe(
+      90,
+    );
+  });
+
+  it("adds the gems to a missing priced part", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, gems],
+        price({ Blade: 9, "Purified Heciphron": 12 }),
+      ),
+    ).toBe(129);
+  });
+
+  it("leaves unpriced Orokin Cells out beside a priced part", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, cells],
+        price({ Blade: 9 }),
+      ),
+    ).toBe(9);
+  });
+
+  it("still gives no estimate for an unpriced part, whatever the gems cost", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, gems],
+        price({ "Purified Heciphron": 12 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("gives no estimate when the only missing resources are partly unpriced", () => {
+    // A gems-only total would pass for the whole cost while the cells stay unpriced.
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blueprint", owned: true }, gems, cells],
+        price({ "Purified Heciphron": 12 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps a resource-only item in Easy and also lists it under platinum when priced", () => {
+    const parts = [{ name: "Blueprint", uniqueName: "/Bp", owned: true }, gems];
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Vitrica", estimatedCost: 120, components: parts }),
+      item({ name: "Unpriced", estimatedCost: null, components: parts }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+      ["Unpriced", "farmResources"],
+      ["Vitrica", "farmResources"],
+    ]);
+    expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Vitrica"]);
+  });
+
+  it("does not add a platinum entry for other Easy accesses", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Mag", foundryState: "buildable", estimatedCost: 40 }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["buildable"]);
+    expect(roadmap.platinum).toEqual([]);
+  });
+});
+
+describe("resources the player can craft", () => {
+  const ALLOY = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+  const bp = { name: "Blueprint", uniqueName: "/Bp", owned: true };
+  const alloy = (extra: Partial<ComponentInfo> = {}): ComponentInfo => ({
+    name: "Fersteel Alloy",
+    uniqueName: ALLOY,
+    itemCount: 15,
+    ownedCount: 0,
+    resource: true,
+    ...extra,
+  });
+  const cells: ComponentInfo = {
+    name: "Orokin Cell",
+    uniqueName: CELL,
+    itemCount: 5,
+    ownedCount: 0,
+    resource: true,
+  };
+  const accessOf = (components: ComponentInfo[]) =>
+    buildMasteryRoadmap([item({ name: "Quartakk", components })]).easy.map((e) => e.access);
+
+  it("points to the Foundry when every missing resource is craftable", () => {
+    expect(accessOf([bp, alloy({ craftable: true })])).toEqual(["craftResources"]);
+  });
+
+  it("still says farm when the resource is not craftable", () => {
+    expect(accessOf([bp, alloy()])).toEqual(["farmResources"]);
+  });
+
+  it("says farm when only some of the missing resources are craftable", () => {
+    expect(accessOf([bp, alloy({ craftable: true }), cells])).toEqual(["farmResources"]);
+  });
+
+  it("ignores a craftable flag on a resource that is already covered", () => {
+    expect(accessOf([bp, alloy({ craftable: true, ownedCount: 15 }), cells])).toEqual([
+      "farmResources",
+    ]);
+  });
+
+  it("ranks craftable resources ahead of farmed ones and keeps the shortfall line", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "A Farm", components: [bp, cells] }),
+      item({ name: "Z Craft", components: [bp, alloy({ craftable: true })] }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.name)).toEqual(["Z Craft", "A Farm"]);
+    expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([15]);
+  });
+
+  it("does not add a platinum entry for a craftable item", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Quartakk", estimatedCost: 50, components: [bp, alloy({ craftable: true })] }),
+    ]);
+
+    expect(roadmap.platinum).toEqual([]);
+  });
+});

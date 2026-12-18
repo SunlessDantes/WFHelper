@@ -666,6 +666,7 @@
   "mastery.roadmap.dojoResearchTitle": "클랜 도장에서 연구",
   "mastery.roadmap.accessFoundryParts": "주조소에 부품 있음: 수령 후 제작",
   "mastery.roadmap.accessCraftParts": "설계도 보유: 부품부터 제작",
+  "mastery.roadmap.accessCraftResources": "자원 제작 가능: 주조소에서 제작하세요",
   "mastery.roadmap.accessFarmResources": "자원 파밍",
   "mastery.roadmap.alsoNeedsResources": "추가로 필요: {resources}",
   "mastery.roadmap.mrLockedTitle": "MR {rank} 필요, 현재 MR {current}",

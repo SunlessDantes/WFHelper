@@ -1,3 +1,4 @@
+import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
 import type {
   FoundryBuildingItem,
   FoundryData,
@@ -364,6 +365,29 @@ export function chainBuildableBlueprints(
     }
   }
   return result;
+}
+
+/** Products the player could start crafting right now: the chain check above, keyed by
+ *  what the recipe makes instead of by blueprint. Lets a resource row (Fersteel Alloy)
+ *  be matched against the held blueprint that makes it. */
+export function craftableProductNames(
+  recipes: FoundryRecipeItem[],
+  owned: ReadonlyMap<string, number>,
+  itemDb: Record<string, ItemDbEntry>,
+): Set<string> {
+  const buildable = chainBuildableBlueprints(recipes, owned, itemDb);
+  const products = new Set<string>();
+  for (const recipe of recipes) {
+    if (recipe.uniqueName && recipe.productUniqueName && buildable.has(recipe.uniqueName)) {
+      products.add(recipe.productUniqueName);
+    }
+  }
+  return products;
+}
+
+/** A set names a part ...Component where the recipe makes ...Blueprint, so match every alias. */
+export function isCraftableProduct(uniqueName: string, craftable: ReadonlySet<string>): boolean {
+  return componentUniqueNameAliases(uniqueName).some((un) => craftable.has(un));
 }
 
 /** Whether a foundry row can be started now: every ingredient in hand, or the

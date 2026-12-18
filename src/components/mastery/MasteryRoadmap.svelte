@@ -42,6 +42,7 @@
     foundryParts: $tr("mastery.roadmap.accessFoundryParts"),
     craftParts: $tr("mastery.roadmap.accessCraftParts"),
     marketBlueprint: $tr("mastery.roadmap.accessMarket"),
+    craftResources: $tr("mastery.roadmap.accessCraftResources"),
     farmResources: $tr("mastery.roadmap.accessFarmResources"),
     relics: $tr("mastery.roadmap.accessRelics"),
     platinum: $tr("mastery.roadmap.accessPlatinum"),

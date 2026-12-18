@@ -16,6 +16,7 @@ type MasteryRoadmapAccess =
   | "foundryParts"
   | "craftParts"
   | "marketBlueprint"
+  | "craftResources"
   | "farmResources";
 
 interface MissingMasteryComponent {
@@ -109,8 +110,9 @@ function missingMasteryComponents(components: ComponentInfo[]): MissingMasteryCo
     .filter((entry) => entry.count > 0);
 }
 
-// Orokin Cells and other resources are farmed: no relic drops them and the
-// market does not sell them, so they never decide relic or platinum access.
+// Orokin Cells and other resources are farmed: no relic drops them, so they never
+// decide relic access. Most are not market-listed either; the few that are (cut
+// gems) are priced separately in estimateMasteryPurchaseCost.
 function isMasteryResource(component: ComponentInfo): boolean {
   if (typeof component.resource === "boolean") return component.resource;
   return component.uniqueName != null && isCraftingResource(component.uniqueName);
@@ -150,7 +152,8 @@ export function estimateMasteryPurchaseCost(
   if (components.length === 0) return rootPrice;
 
   const missing = missingMasteryParts(components);
-  if (missing.length === 0) return null;
+  const resources = missingMasteryResources(components);
+  if (missing.length === 0 && resources.length === 0) return null;
 
   // An unpriced part means no estimate: quoting the full set for one missing
   // part reads as the part's price (issue #47).
@@ -160,6 +163,20 @@ export function estimateMasteryPurchaseCost(
     if (price == null || !Number.isFinite(price) || price <= 0) return null;
     componentTotal += price * entry.count;
   }
+
+  // A listed resource (a cut gem) is bought like a part. An unlisted one (Orokin
+  // Cells) is farmed and adds nothing, unless it is all that is missing: then a
+  // partial total would pass for the whole cost, so every resource must be priced.
+  let unpricedResource = false;
+  for (const entry of resources) {
+    const price = componentPrice(entry.component);
+    if (price == null || !Number.isFinite(price) || price <= 0) {
+      unpricedResource = true;
+      continue;
+    }
+    componentTotal += price * entry.count;
+  }
+  if (missing.length === 0 && unpricedResource) return null;
 
   if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) return componentTotal;
   return Math.min(rootPrice, componentTotal);
@@ -182,8 +199,10 @@ const ACCESS_PRIORITY: Record<MasteryRoadmapAccess, number> = {
   // A Market blueprint is one credit purchase away, but the parts it needs are
   // still missing, so it ranks below everything the foundry can already finish.
   marketBlueprint: 7,
-  // Every part is in hand; only farmed resources stand between it and the Foundry.
-  farmResources: 8,
+  // Every part is in hand; only resources stand between it and the Foundry. The
+  // ones the player can already craft rank ahead of those that need farming.
+  craftResources: 8,
+  farmResources: 9,
 };
 
 export function masteryBuildReadiness(
@@ -267,7 +286,12 @@ function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null
   if (partsWaitingInFoundry(item)) return "foundryParts";
   if (readiness === "craftParts") return "craftParts";
   if (marketBlueprintFinishesIt(item)) return "marketBlueprint";
-  if (onlyResourcesMissing(item)) return "farmResources";
+  if (onlyResourcesMissing(item)) {
+    const craftable = missingMasteryResources(item.components).every(
+      (entry) => entry.component.craftable === true,
+    );
+    return craftable ? "craftResources" : "farmResources";
+  }
   return null;
 }
 
@@ -417,7 +441,9 @@ export function buildMasteryRoadmap(
         relicProbability: null,
         relevantRelicCount: 0,
       });
-      continue;
+      // Listed resources can be bought, so Easy keeps the item and With Platinum
+      // prices it too; every other access has nothing left to buy.
+      if (access !== "farmResources") continue;
     }
 
     const relicPlan = calculateOwnedRelicCompletion(item, ownedRelicPools);
