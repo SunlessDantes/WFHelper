@@ -36,6 +36,20 @@ export const DASHBOARD_WIDGETS: readonly WidgetDescriptor[] = [
     canPopout: true,
   },
   {
+    id: "widget.dailies",
+    labelKey: "dailies.tab",
+    defaultSpan: 1,
+    allowedSpans: SPAN_ORDER,
+    settings: { limit: "number" },
+  },
+  {
+    id: "widget.customTimers",
+    labelKey: "customTimers.title",
+    defaultSpan: 1,
+    allowedSpans: SPAN_ORDER,
+    settings: { limit: "number" },
+  },
+  {
     id: "widget.foundryReady",
     labelKey: "dashboard.foundryReady",
     defaultSpan: 1,
@@ -98,6 +112,8 @@ export const DASHBOARD_WIDGETS: readonly WidgetDescriptor[] = [
 export const WIDGET_HOME_VIEWS: Readonly<Record<string, SidebarViewName>> = {
   "widget.cycles": "world",
   "widget.fissures": "world",
+  "widget.dailies": "world",
+  "widget.customTimers": "world",
   "widget.foundryReady": "foundry",
   "widget.marketAlerts": "market",
   "widget.goals": "mastery",
@@ -106,6 +122,13 @@ export const WIDGET_HOME_VIEWS: Readonly<Record<string, SidebarViewName>> = {
   "widget.tradeSummary": "analytics",
   "widget.lastMission": "missions",
   "widget.recentRuns": "arbi",
+};
+
+/** Sub-tab a widget's home view should open on, as the storage entry that view
+    reads its last sub-tab from when it mounts. */
+export const WIDGET_HOME_TABS: Readonly<Record<string, { key: string; value: string }>> = {
+  "widget.dailies": { key: "world-tab", value: "dailies" },
+  "widget.customTimers": { key: "world-tab", value: "dailies" },
 };
 
 // Joins a dashboard layout saved before it existed as hidden, so that layout

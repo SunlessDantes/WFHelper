@@ -1,9 +1,11 @@
-import type {
-  CustomTimerBase,
-  CustomTimerStoreState,
-  CustomTimerDraft,
-  TestCustomTimerResult,
-  TimerSchedule,
+import {
+  nextTimerFireMs,
+  type CustomTimer,
+  type CustomTimerBase,
+  type CustomTimerStoreState,
+  type CustomTimerDraft,
+  type TestCustomTimerResult,
+  type TimerSchedule,
 } from "../../../config/shared/customTimers.js";
 import type { MessageKey, Translator } from "../i18n.js";
 
@@ -314,4 +316,18 @@ export function onWindowRegainsFocus(
     win.removeEventListener("focus", onFocus);
     doc.removeEventListener("visibilitychange", onVisible);
   };
+}
+
+/** Switched-on timers, soonest ring first; ties keep the player's own order. */
+export function upcomingTimers(
+  timers: readonly CustomTimer[],
+  nowMs: number,
+): Array<{ timer: CustomTimer; next: number; left: number }> {
+  return timers
+    .filter((timer) => timer.enabled)
+    .map((timer) => {
+      const next = nextTimerFireMs(timer.schedule, nowMs);
+      return { timer, next, left: next - nowMs };
+    })
+    .sort((a, b) => a.next - b.next);
 }

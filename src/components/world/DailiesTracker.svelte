@@ -26,6 +26,7 @@
     type CircuitChoice,
   } from "../../lib/world.js";
   import IconButtonCard from "./IconButtonCard.svelte";
+  import SyndicateStandingToday from "./SyndicateStandingToday.svelte";
   import VendorRotations from "./VendorRotations.svelte";
   import WorldToggleIcon from "./WorldToggleIcon.svelte";
   import {
@@ -39,8 +40,8 @@
     setTrackerCount,
     setTrackerPeriod,
     setTrackerTarget,
+    taskCount,
     toggleTrackerHidden,
-    trackerCount,
     trackerGroup,
     trackerList,
     trackerPeriodKey,
@@ -134,7 +135,7 @@
     const target = base.target ?? 1;
     const autoTask = auto[base.id];
     const autoCount = autoTask?.count ?? 0;
-    const count = Math.max(trackerCount(tracker, base.id, base.periodKey, nowMs), autoCount);
+    const count = taskCount(tracker, base.id, base.periodKey, nowMs, autoCount);
     return {
       kind: "task",
       count,
@@ -680,6 +681,9 @@
                     {/each}
                   </div>
                 {/if}
+              {/if}
+              {#if row.id === "syndicateStanding"}
+                <SyndicateStandingToday {nowMs} />
               {/if}
             {/if}
           {/each}
