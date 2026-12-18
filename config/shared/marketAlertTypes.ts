@@ -186,7 +186,7 @@ export function buildMarketAlertWhisper(params: {
     return undefined;
   }
   const verb = params.action === "sell" ? "sell" : "buy";
-  return `/w ${seller} Hi! I want to ${verb}: "${itemName}" for ${params.platinum} platinum. (warframe.market through WFHelper)`;
+  return `/w ${seller} Hi! I want to ${verb}: "${itemName}" for ${params.platinum} platinum. (warframe.market via WFHelper)`;
 }
 
 interface MarketAlertSchedulerHealth {

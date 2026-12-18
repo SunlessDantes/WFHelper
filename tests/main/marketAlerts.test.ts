@@ -1633,7 +1633,7 @@ describe("hit whisper formatting", () => {
 
     const [hit] = getMarketAlertHits();
     expect(hit?.whisper).toBe(
-      '/w TennoSeller Hi! I want to buy: "Torid Visi-satiata" for 15 platinum. (warframe.market through WFHelper)',
+      '/w TennoSeller Hi! I want to buy: "Torid Visi-satiata" for 15 platinum. (warframe.market via WFHelper)',
     );
     expect(hit?.whisper).not.toContain("[");
     expect(hit?.whisper).not.toContain("]");
@@ -1667,7 +1667,7 @@ describe("hit whisper formatting", () => {
     await runMarketAlertTickForTest();
 
     expect(getMarketAlertHits()[0]?.whisper).toBe(
-      '/w ModVendor Hi! I want to buy: "Energy Nexus" for 25 platinum. (warframe.market through WFHelper)',
+      '/w ModVendor Hi! I want to buy: "Energy Nexus" for 25 platinum. (warframe.market via WFHelper)',
     );
   });
 });

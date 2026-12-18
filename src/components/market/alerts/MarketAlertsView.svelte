@@ -273,9 +273,9 @@
   async function copyWhisper(whisper: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(whisper);
-      addToast({ level: "success", message: $tr("common.copied") });
+      addToast({ level: "success", message: $tr("browse.whisperCopied") });
     } catch {
-      addToast({ level: "warning", message: $tr("common.copyFailed") });
+      addToast({ level: "warning", message: $tr("common.failedToCopyWhisper") });
     }
   }
 
