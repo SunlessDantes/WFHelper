@@ -5,6 +5,7 @@ import {
   componentParentOf,
   consumersOf,
   isCraftingResource,
+  isRecipeResource,
   isReservablePart,
   partConsumerIndex,
   partDemandAliases,
@@ -183,5 +184,34 @@ describe("componentParentOf", () => {
       [aklex]: entry([{ uniqueName: lex, itemCount: 2 }]),
     };
     expect(componentParentOf(lex, db)).toBeNull();
+  });
+});
+
+describe("isRecipeResource", () => {
+  const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+  const CETUS_WISP = "/Lotus/Types/Gameplay/Eidolon/Resources/SentientCoreItem";
+  const CARBIDE = "/Lotus/Types/Items/RailjackMiscItems/CarbidesItem";
+
+  it("reads DE's Resource category for a path no pattern matches", () => {
+    expect(isCraftingResource(PATHOS_CLAMP)).toBe(false);
+    expect(isRecipeResource(PATHOS_CLAMP, { category: "Resource" })).toBe(true);
+  });
+
+  it("reads a WFCD Resources or Misc entry typed Resource, Gem or Plant", () => {
+    expect(isRecipeResource(CETUS_WISP, { category: "Resources", type: "Resource" })).toBe(true);
+    expect(isRecipeResource(CARBIDE, { category: "Misc", type: "Gem" })).toBe(true);
+    expect(isRecipeResource(CETUS_WISP, { category: "Misc", type: "Plant" })).toBe(true);
+    expect(isRecipeResource(CETUS_WISP, { category: "Misc", type: "Key" })).toBe(false);
+  });
+
+  it("keeps the path rule when the catalog has no entry", () => {
+    expect(isRecipeResource(CELL, undefined)).toBe(true);
+    expect(isRecipeResource(PATHOS_CLAMP, undefined)).toBe(false);
+  });
+
+  it("never calls a build part a resource, whatever the catalog says", () => {
+    expect(isRecipeResource(BRONCO, { category: "Resource", masterable: true })).toBe(false);
+    expect(isRecipeResource(PLASM, { category: "Resource", isBuildComponent: true })).toBe(false);
+    expect(isRecipeResource(LINK, { category: "Resource" })).toBe(false);
   });
 });

@@ -11,7 +11,7 @@
     componentPartState,
     masteryCraftableCount,
     masteryPartCounts,
-    missingMasteryResources,
+    roadmapResourcesShort,
   } from "../../lib/masteryRoadmap.js";
   import { itemDb } from "../../stores/data.js";
   import type { MasteryRoadmap, MasteryRoadmapRecommendation } from "../../lib/masteryRoadmap.js";
@@ -49,8 +49,7 @@
 
   // "2× Orokin Cell, 1× Argon Crystal": what is still short for the final build.
   function resourceList(item: MasteryRoadmapRecommendation): string {
-    if (item.access === "owned" || item.access === "gild") return "";
-    return missingMasteryResources(item.components)
+    return roadmapResourcesShort(item)
       .map(
         ({ component, count }) =>
           `${count.toLocaleString($locale)}× ${component.displayName || component.name}`,

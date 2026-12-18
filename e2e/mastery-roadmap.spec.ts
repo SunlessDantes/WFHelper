@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { DB_GET_MASTERY } from "../config/shared/ipcChannels";
+import { DB_GET_ITEM_DATABASE, DB_GET_MASTERY } from "../config/shared/ipcChannels";
 import {
   closeElectronTestHarness,
   evaluateInMain,
@@ -114,9 +114,11 @@ test("the roadmap marks the mastery rank, Market blueprints and dojo research", 
   }
 });
 
-// Every part is in hand and only Orokin Cells are short: the card has to say so
-// instead of the item vanishing from every tab.
-const cellsShort = {
+// Every part is in hand and only Pathos Clamps are short: the card has to say so
+// instead of the item vanishing from every tab. Their path has no MiscItems
+// segment, so only the catalog's Resource category marks them.
+const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+const clampsShort = {
   items: [
     masterable({
       name: "Kullervo",
@@ -133,8 +135,8 @@ const cellsShort = {
           owned: true,
         },
         {
-          name: "Orokin Cell",
-          uniqueName: "/Lotus/Types/Items/MiscItems/OrokinCell",
+          name: "Pathos Clamp",
+          uniqueName: PATHOS_CLAMP,
           itemCount: 10,
           ownedCount: 4,
         },
@@ -151,11 +153,11 @@ const cellsShort = {
   },
 };
 
-test("an item short only on Orokin Cells stays in the roadmap and names them", async () => {
+test("an item short only on Pathos Clamps stays in the roadmap and names them", async () => {
   test.setTimeout(180_000);
   let harness: ElectronTestHarness | undefined;
   try {
-    harness = await launchElectronTestHarness("wfh-mastery-roadmap-cells-");
+    harness = await launchElectronTestHarness("wfh-mastery-roadmap-clamps-");
     const { app, page } = harness;
     await evaluateInMain(
       app,
@@ -163,7 +165,20 @@ test("an item short only on Orokin Cells stays in the roadmap and names them", a
         ipcMain.removeHandler(payload.channel);
         ipcMain.handle(payload.channel, () => payload.data);
       },
-      { channel: DB_GET_MASTERY, data: cellsShort },
+      { channel: DB_GET_MASTERY, data: clampsShort },
+    );
+    // The stub keeps the check on the renderer's catalog lookup, not on whichever
+    // item database the sandbox happened to download.
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, payload) => {
+        ipcMain.removeHandler(payload.channel);
+        ipcMain.handle(payload.channel, () => payload.data);
+      },
+      {
+        channel: DB_GET_ITEM_DATABASE,
+        data: { [PATHOS_CLAMP]: { name: "Pathos Clamp", category: "Resource", type: "" } },
+      },
     );
     await page.reload();
     await setLayoutViewport(page, 1440, 1100);
@@ -172,12 +187,12 @@ test("an item short only on Orokin Cells stays in the roadmap and names them", a
 
     const needs = page.locator('[data-roadmap-resources="true"]');
     await expect(needs).toHaveCount(1, { timeout: 30_000 });
-    await expect(needs).toHaveText("Also needs 6× Orokin Cell");
+    await expect(needs).toHaveText("Also needs 6× Pathos Clamp");
     const card = page.locator("button", { has: needs });
     await expect(card).toContainText("Kullervo");
     await expect(card).toContainText("Farm resources");
 
-    await card.screenshot({ path: test.info().outputPath("roadmap-cells-short.png") });
+    await card.screenshot({ path: test.info().outputPath("roadmap-clamps-short.png") });
   } finally {
     await closeElectronTestHarness(harness);
   }

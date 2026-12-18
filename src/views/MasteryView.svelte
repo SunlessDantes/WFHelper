@@ -40,6 +40,7 @@
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
   import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
+  import { isRecipeResource } from "../lib/inventory/partConsumers.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
   import { masteryProjectionSubtext } from "../lib/masteryProjection.js";
   import {
@@ -435,6 +436,9 @@
               db,
               item.uniqueName,
             ) === "blueprint"
+          : false,
+        resource: comp.uniqueName
+          ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
           : false,
       }));
       const partsOwned =

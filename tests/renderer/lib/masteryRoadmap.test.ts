@@ -9,7 +9,7 @@ import {
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
-  missingMasteryResources,
+  roadmapResourcesShort,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
 import type { ComponentInfo, ItemDbEntry } from "../../../src/types/inventory.js";
@@ -714,16 +714,93 @@ describe("farmed resources in the roadmap", () => {
 
   it("reports how many of each resource are still short", () => {
     expect(
-      missingMasteryResources([
-        { name: "Blade", uniqueName: "/Blade" },
-        cellsShort,
-        {
-          name: "Argon Crystal",
-          uniqueName: "/Lotus/Types/Items/MiscItems/ArgonCrystal",
-          itemCount: 1,
-          ownedCount: 1,
-        },
-      ]).map(({ component, count }) => [component.name, count]),
+      roadmapResourcesShort({
+        access: "platinum",
+        components: [
+          { name: "Blade", uniqueName: "/Blade" },
+          cellsShort,
+          {
+            name: "Argon Crystal",
+            uniqueName: "/Lotus/Types/Items/MiscItems/ArgonCrystal",
+            itemCount: 1,
+            ownedCount: 1,
+          },
+        ],
+      }).map(({ component, count }) => [component.name, count]),
     ).toEqual([["Orokin Cell", 6]]);
+  });
+
+  describe("resources outside the MiscItems path", () => {
+    const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+    const clampsShort = {
+      name: "Pathos Clamp",
+      uniqueName: PATHOS_CLAMP,
+      itemCount: 10,
+      ownedCount: 4,
+    };
+    const kullervo = (clamp: ComponentInfo) =>
+      item({
+        name: "Kullervo",
+        platinum: 50,
+        components: [
+          { name: "Blueprint", uniqueName: "/Bp", owned: true },
+          { name: "Chassis", uniqueName: "/Chassis", owned: true },
+          clamp,
+        ],
+      });
+
+    it("lands Kullervo in Easy as a resource farm once the catalog flags the clamp", () => {
+      const roadmap = buildMasteryRoadmap([kullervo({ ...clampsShort, resource: true })]);
+
+      expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+        ["Kullervo", "farmResources"],
+      ]);
+      expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([6]);
+    });
+
+    it("trusts the flag over the path in both directions", () => {
+      const cell = { ...cellsShort, resource: false };
+      const roadmap = buildMasteryRoadmap([kullervo(cell)]);
+
+      expect(roadmap.easy).toEqual([]);
+    });
+
+    it("reads an unflagged clamp as a missing part, as before", () => {
+      expect(buildMasteryRoadmap([kullervo(clampsShort)]).easy).toEqual([]);
+    });
+  });
+
+  describe("roadmapResourcesShort", () => {
+    const parts = [{ name: "Blueprint", uniqueName: "/Bp", owned: true }, cellsShort];
+
+    it.each(["claimable", "building"] as const)(
+      "names nothing for an item already %s in the Foundry",
+      (foundryState) => {
+        const roadmap = buildMasteryRoadmap([
+          item({ name: "Kullervo", foundryState, components: parts }),
+        ]);
+
+        expect(roadmap.easy.map((entry) => entry.access)).toEqual([foundryState]);
+        expect(roadmapResourcesShort(roadmap.easy[0])).toEqual([]);
+      },
+    );
+
+    it("names nothing for an owned or gilded item", () => {
+      expect(roadmapResourcesShort({ access: "owned", components: parts })).toEqual([]);
+      expect(roadmapResourcesShort({ access: "gild", components: parts })).toEqual([]);
+    });
+
+    it.each([
+      "foundryParts",
+      "craftParts",
+      "marketBlueprint",
+      "farmResources",
+      "relics",
+      "platinum",
+    ] as const)("keeps the shortfall for a %s plan", (access) => {
+      expect(
+        roadmapResourcesShort({ access, components: parts }).map(({ count }) => count),
+      ).toEqual([6]);
+    });
   });
 });

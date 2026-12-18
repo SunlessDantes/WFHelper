@@ -38,6 +38,8 @@ export interface ComponentInfo {
   building?: boolean;
   /** Its blueprint is in the inventory but the part itself has not been crafted. */
   blueprintHeld?: boolean;
+  /** A farmed resource, not a part: relics and the market never supply it. */
+  resource?: boolean;
   drops?: DropInfo[];
   [key: string]: unknown;
 }

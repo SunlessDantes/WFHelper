@@ -20,6 +20,22 @@ export function isCraftingResource(uniqueName: string): boolean {
   return /\/(MiscItems|Research)\//i.test(uniqueName);
 }
 
+const RESOURCE_TYPES = new Set(["resource", "gem", "plant"]);
+
+/** A farmed recipe ingredient. The path pattern misses Pathos Clamp, Cetus Wisp and
+ *  the Zariman and Entrati drops, so the catalog's own category and type decide too. */
+export function isRecipeResource(uniqueName: string, entry: ItemDbEntry | undefined): boolean {
+  if (/\/Types\/Recipes\//i.test(uniqueName)) return false;
+  if (entry?.masterable === true || entry?.isBuildComponent === true) return false;
+  if (isCraftingResource(uniqueName)) return true;
+  const category = entry?.category?.toLowerCase();
+  const type = entry?.type?.toLowerCase();
+  return (
+    category === "resource" ||
+    ((category === "resources" || category === "misc") && type != null && RESOURCE_TYPES.has(type))
+  );
+}
+
 /** A part the reservation engine may hold back: a recipe product or something built. */
 export function isReservablePart(uniqueName: string, entry: ItemDbEntry | undefined): boolean {
   if (isCraftingResource(uniqueName)) return false;

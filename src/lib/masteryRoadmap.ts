@@ -107,6 +107,7 @@ function missingMasteryComponents(components: ComponentInfo[]): MissingMasteryCo
 // Orokin Cells and other resources are farmed: no relic drops them and the
 // market does not sell them, so they never decide relic or platinum access.
 function isMasteryResource(component: ComponentInfo): boolean {
+  if (typeof component.resource === "boolean") return component.resource;
   return component.uniqueName != null && isCraftingResource(component.uniqueName);
 }
 
@@ -116,9 +117,24 @@ function missingMasteryParts(components: ComponentInfo[]): MissingMasteryCompone
   );
 }
 
-/** Resources still short for the final build, shown beside relic and platinum plans. */
-export function missingMasteryResources(components: ComponentInfo[]): MissingMasteryComponent[] {
+function missingMasteryResources(components: ComponentInfo[]): MissingMasteryComponent[] {
   return missingMasteryComponents(components).filter((entry) => isMasteryResource(entry.component));
+}
+
+// A Foundry product already ate its resources, and an owned item needs none.
+const NO_RESOURCES_ACCESS = new Set<MasteryRoadmapRecommendation["access"]>([
+  "owned",
+  "gild",
+  "claimable",
+  "building",
+]);
+
+/** Resources still short for the final build, shown beside every plan that still builds it. */
+export function roadmapResourcesShort(
+  item: Pick<MasteryRoadmapRecommendation, "access" | "components">,
+): MissingMasteryComponent[] {
+  if (NO_RESOURCES_ACCESS.has(item.access)) return [];
+  return missingMasteryResources(item.components);
 }
 
 export function estimateMasteryPurchaseCost(
