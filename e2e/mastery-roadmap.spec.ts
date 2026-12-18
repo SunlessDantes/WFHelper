@@ -190,7 +190,7 @@ test("an item short only on Pathos Clamps stays in the roadmap and names them", 
     await expect(needs).toHaveText("Also needs 6× Pathos Clamp");
     const card = page.locator("button", { has: needs });
     await expect(card).toContainText("Kullervo");
-    await expect(card).toContainText("Farm resources");
+    await expect(card).toContainText("Short on resources");
 
     await card.screenshot({ path: test.info().outputPath("roadmap-clamps-short.png") });
   } finally {

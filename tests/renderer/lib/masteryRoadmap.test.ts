@@ -9,7 +9,6 @@ import {
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
-  resourceShortfalls,
   roadmapResourcesShort,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
@@ -674,7 +673,7 @@ describe("farmed resources in the roadmap", () => {
     ).toBe(9);
   });
 
-  it("lists an item whose parts are all in hand under Easy as a resource farm", () => {
+  it("lists an item whose parts are all in hand under Easy as short on resources", () => {
     const { db, owned } = relicInventory([reward("Other Part", "/Other", 100)], 3);
     const roadmap = buildMasteryRoadmap(
       [
@@ -695,7 +694,7 @@ describe("farmed resources in the roadmap", () => {
 
     expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
       ["Mag", "buildable"],
-      ["Kullervo", "farmResources"],
+      ["Kullervo", "needsResources"],
     ]);
     expect(roadmap.relics).toEqual([]);
     expect(roadmap.platinum).toEqual([]);
@@ -750,11 +749,11 @@ describe("farmed resources in the roadmap", () => {
         ],
       });
 
-    it("lands Kullervo in Easy as a resource farm once the catalog flags the clamp", () => {
+    it("lands Kullervo in Easy as short on resources once the catalog flags the clamp", () => {
       const roadmap = buildMasteryRoadmap([kullervo({ ...clampsShort, resource: true })]);
 
       expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
-        ["Kullervo", "farmResources"],
+        ["Kullervo", "needsResources"],
       ]);
       expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([6]);
     });
@@ -801,12 +800,12 @@ describe("farmed resources in the roadmap", () => {
       ).toBe(65);
     });
 
-    it("does not file a Voidrig missing only its engine as a resource farm", () => {
+    it("does not file a Voidrig missing only its engine as short on resources", () => {
       const roadmap = buildMasteryRoadmap([
         voidrig([{ name: "Blueprint", uniqueName: "/Bp", owned: true }, engine]),
       ]);
 
-      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("farmResources");
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("needsResources");
       expect(roadmapResourcesShort({ access: "platinum", components: [engine] })).toEqual([]);
     });
   });
@@ -837,7 +836,7 @@ describe("farmed resources in the roadmap", () => {
           ],
         }),
       ]);
-      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("farmResources");
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("needsResources");
     });
 
     it("reports what a smaller batch leaves short", () => {
@@ -875,7 +874,7 @@ describe("farmed resources in the roadmap", () => {
       "foundryParts",
       "craftParts",
       "marketBlueprint",
-      "farmResources",
+      "needsResources",
       "relics",
       "platinum",
     ] as const)("keeps the shortfall for a %s plan", (access) => {
@@ -965,8 +964,8 @@ describe("tradable resources in the platinum estimate", () => {
     ]);
 
     expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
-      ["Unpriced", "farmResources"],
-      ["Vitrica", "farmResources"],
+      ["Unpriced", "needsResources"],
+      ["Vitrica", "needsResources"],
     ]);
     expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Vitrica"]);
   });
@@ -981,104 +980,46 @@ describe("tradable resources in the platinum estimate", () => {
   });
 });
 
-describe("resources the player can craft", () => {
+describe("items short only on resources", () => {
   const ALLOY = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
-  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
   const bp = { name: "Blueprint", uniqueName: "/Bp", owned: true };
-  const alloy = (extra: Partial<ComponentInfo> = {}): ComponentInfo => ({
+  const alloy: ComponentInfo = {
     name: "Fersteel Alloy",
     uniqueName: ALLOY,
     itemCount: 15,
     ownedCount: 0,
     resource: true,
-    ...extra,
-  });
-  const cells: ComponentInfo = {
-    name: "Orokin Cell",
-    uniqueName: CELL,
-    itemCount: 5,
-    ownedCount: 0,
-    resource: true,
   };
-  const accessOf = (components: ComponentInfo[], resourcesCraftable?: boolean) =>
-    buildMasteryRoadmap([
-      item({
-        name: "Quartakk",
-        components,
-        ...(resourcesCraftable === undefined ? {} : { resourcesCraftable }),
-      }),
-    ]).easy.map((e) => e.access);
 
-  it("points to the Foundry when the view says the shortfall is craftable", () => {
-    expect(accessOf([bp, alloy()], true)).toEqual(["craftResources"]);
-  });
-
-  it("says farm when the shortfall is not craftable or the view did not check", () => {
-    expect(accessOf([bp, alloy()], false)).toEqual(["farmResources"]);
-    expect(accessOf([bp, alloy()])).toEqual(["farmResources"]);
-  });
-
-  it("never reads the item flag as craftable while a part is still missing", () => {
+  it("is needsResources only while every part is in hand", () => {
     const missingPart = { name: "Barrel", uniqueName: "/Barrel", owned: false };
-    expect(accessOf([missingPart, alloy()], true)).toEqual([]);
+    const access = (components: ComponentInfo[]) =>
+      buildMasteryRoadmap([item({ name: "Quartakk", components })]).easy.map((e) => e.access);
+
+    expect(access([bp, alloy])).toEqual(["needsResources"]);
+    expect(access([missingPart, alloy])).toEqual([]);
   });
 
-  it("ranks craftable resources ahead of farmed ones and keeps the shortfall line", () => {
-    const roadmap = buildMasteryRoadmap([
-      item({ name: "A Farm", components: [bp, cells] }),
-      item({ name: "Z Craft", components: [bp, alloy()], resourcesCraftable: true }),
-    ]);
+  it("keeps the shortfall line beside the item", () => {
+    const roadmap = buildMasteryRoadmap([item({ name: "Quartakk", components: [bp, alloy] })]);
 
-    expect(roadmap.easy.map((entry) => entry.name)).toEqual(["Z Craft", "A Farm"]);
     expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([15]);
   });
 
-  it("lists a craftable item in platinum too once it has a priced estimate", () => {
+  it("lists the item in platinum once it has a priced estimate", () => {
     const roadmap = buildMasteryRoadmap([
-      item({
-        name: "Quartakk",
-        estimatedCost: 50,
-        components: [bp, alloy()],
-        resourcesCraftable: true,
-      }),
+      item({ name: "Quartakk", estimatedCost: 50, components: [bp, alloy] }),
     ]);
 
-    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["craftResources"]);
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["needsResources"]);
     expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Quartakk"]);
   });
 
-  it("keeps a craftable item out of platinum while its resources are unpriced", () => {
+  it("keeps the item out of platinum while its resources are unpriced", () => {
     const roadmap = buildMasteryRoadmap([
-      item({
-        name: "Quartakk",
-        estimatedCost: null,
-        components: [bp, alloy()],
-        resourcesCraftable: true,
-      }),
+      item({ name: "Quartakk", estimatedCost: null, components: [bp, alloy] }),
     ]);
 
     expect(roadmap.platinum).toEqual([]);
-  });
-});
-
-describe("resourceShortfalls", () => {
-  const cell = (extra: Partial<ComponentInfo> = {}): ComponentInfo => ({
-    name: "Orokin Cell",
-    uniqueName: "/Cell",
-    itemCount: 25,
-    ownedCount: 5,
-    resource: true,
-    ...extra,
-  });
-
-  it("returns the units still short, net of owned and building", () => {
-    expect(resourceShortfalls([cell({ buildingUnits: 10 })])).toEqual([
-      { uniqueName: "/Cell", units: 10 },
-    ]);
-  });
-
-  it("returns nothing while a part is missing or a resource is covered", () => {
-    expect(resourceShortfalls([cell(), { name: "Barrel", uniqueName: "/Barrel" }])).toEqual([]);
-    expect(resourceShortfalls([cell({ ownedCount: 25 })])).toEqual([]);
   });
 });

@@ -1,4 +1,3 @@
-import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
 import type {
   FoundryBuildingItem,
   FoundryData,
@@ -298,64 +297,21 @@ export function parseResources(
 // Depth covers frame -> aggregate -> part chains (Equinox is the deepest at 3).
 const CHAIN_MAX_DEPTH = 4;
 
-interface ChainCheck {
-  recipeByProduct: Map<string, FoundryRecipeItem>;
-  /** Craft `deficit` units of a product from the pool, burning blueprint copies. */
-  build(
-    productUn: string,
-    deficit: number,
-    pool: Map<string, number>,
-    blueprints: Map<string, number>,
-    stack: Set<string>,
-  ): boolean;
-  satisfy(
-    ingredients: RecipeIngredient[],
-    multiplier: number,
-    pool: Map<string, number>,
-    blueprints: Map<string, number>,
-    stack: Set<string>,
-  ): boolean;
-}
-
-function createChainCheck(
+/** Blueprint rows whose whole crafting chain is craftable right now: every
+ *  missing ingredient is either owned or has an owned blueprint plus enough
+ *  resources, all drawn from one shared pool so neither resources nor blueprint
+ *  copies can double-spend. */
+export function chainBuildableBlueprints(
   recipes: FoundryRecipeItem[],
+  owned: ReadonlyMap<string, number>,
   itemDb: Record<string, ItemDbEntry>,
-): ChainCheck {
+): Set<string> {
   const recipeByProduct = new Map<string, FoundryRecipeItem>();
   for (const recipe of recipes) {
     if (recipe.count <= 0 || !recipe.productUniqueName) continue;
     if (!recipeByProduct.has(recipe.productUniqueName)) {
       recipeByProduct.set(recipe.productUniqueName, recipe);
     }
-  }
-
-  function build(
-    productUn: string,
-    deficit: number,
-    pool: Map<string, number>,
-    blueprints: Map<string, number>,
-    stack: Set<string>,
-  ): boolean {
-    const sub = recipeByProduct.get(productUn);
-    if (!sub || sub.ingredients.length === 0) return false;
-    if (stack.has(productUn) || stack.size >= CHAIN_MAX_DEPTH) return false;
-    const perBuild = itemDb[productUn]?.recipe?.num || 1;
-    const builds = Math.ceil(deficit / perBuild);
-    // A run burns its blueprint unless DE marks it consumeOnUse=false, so N runs
-    // of one part need N owned copies. The row count is the copies in hand.
-    const bpUn = sub.uniqueName;
-    const reusable =
-      itemDb[productUn]?.recipe?.reusableBlueprint === true ||
-      (bpUn != null && itemDb[bpUn]?.reusableBlueprint === true);
-    if (!reusable) {
-      const copies = blueprints.get(productUn) ?? sub.count;
-      if (copies < builds) return false;
-      blueprints.set(productUn, copies - builds);
-    }
-    stack.add(productUn);
-    const ok = satisfy(sub.ingredients, builds, pool, blueprints, stack);
-    stack.delete(productUn);
-    return ok;
   }
 
   function satisfy(
@@ -372,66 +328,42 @@ function createChainCheck(
       if (used > 0) pool.set(ing.uniqueName, avail - used);
       const deficit = needed - used;
       if (deficit <= 0) continue;
-      if (!build(ing.uniqueName, deficit, pool, blueprints, stack)) return false;
+
+      const sub = recipeByProduct.get(ing.uniqueName);
+      if (!sub || sub.ingredients.length === 0) return false;
+      if (stack.has(ing.uniqueName) || stack.size >= CHAIN_MAX_DEPTH) return false;
+      const perBuild = itemDb[ing.uniqueName]?.recipe?.num || 1;
+      const builds = Math.ceil(deficit / perBuild);
+      // A run burns its blueprint unless DE marks it consumeOnUse=false, so N runs
+      // of one part need N owned copies. The row count is the copies in hand.
+      const bpUn = sub.uniqueName;
+      const reusable =
+        itemDb[ing.uniqueName]?.recipe?.reusableBlueprint === true ||
+        (bpUn != null && itemDb[bpUn]?.reusableBlueprint === true);
+      if (!reusable) {
+        const copies = blueprints.get(ing.uniqueName) ?? sub.count;
+        if (copies < builds) return false;
+        blueprints.set(ing.uniqueName, copies - builds);
+      }
+      stack.add(ing.uniqueName);
+      const ok = satisfy(sub.ingredients, builds, pool, blueprints, stack);
+      stack.delete(ing.uniqueName);
+      if (!ok) return false;
     }
     return true;
   }
 
-  return { recipeByProduct, build, satisfy };
-}
-
-/** Blueprint rows whose whole crafting chain is craftable right now: every
- *  missing ingredient is either owned or has an owned blueprint plus enough
- *  resources, all drawn from one shared pool so neither resources nor blueprint
- *  copies can double-spend. */
-export function chainBuildableBlueprints(
-  recipes: FoundryRecipeItem[],
-  owned: ReadonlyMap<string, number>,
-  itemDb: Record<string, ItemDbEntry>,
-): Set<string> {
-  const chain = createChainCheck(recipes, itemDb);
   const result = new Set<string>();
   for (const recipe of recipes) {
     if (!recipe.uniqueName || recipe.count <= 0 || recipe.ingredients.length === 0) continue;
     const productUn = recipe.productUniqueName;
     // Loose parts stay hidden from the full-set view, so skip them here too.
     if (!productUn || itemDb[productUn]?.componentOf) continue;
-    if (chain.satisfy(recipe.ingredients, 1, new Map(owned), new Map(), new Set())) {
+    if (satisfy(recipe.ingredients, 1, new Map(owned), new Map(), new Set())) {
       result.add(recipe.uniqueName);
     }
   }
   return result;
-}
-
-/** Whether every resource an item is still short of can be crafted together. Each
- *  shortfall runs its recipe as many times as its units need (one batch can yield
- *  too little), and all of them draw from one copy of the inventory, so two
- *  resources fed by the same input cannot both spend it. `reserved` is the final
- *  recipe's own ingredient need: those owned units go to the final build, not to
- *  a resource recipe. No shortfalls is false, as there is nothing to craft. */
-export function canCraftShortfall(
-  shortfalls: ReadonlyArray<{ uniqueName: string; units: number }>,
-  reserved: ReadonlyArray<{ uniqueName: string; count: number }>,
-  recipes: FoundryRecipeItem[],
-  owned: ReadonlyMap<string, number>,
-  itemDb: Record<string, ItemDbEntry>,
-): boolean {
-  if (shortfalls.length === 0) return false;
-  const chain = createChainCheck(recipes, itemDb);
-  const pool = new Map(owned);
-  for (const need of reserved) {
-    pool.set(need.uniqueName, Math.max(0, (pool.get(need.uniqueName) ?? 0) - need.count));
-  }
-  const blueprints = new Map<string, number>();
-  for (const shortfall of shortfalls) {
-    // A set names a part ...Component where the recipe makes ...Blueprint.
-    const productUn = componentUniqueNameAliases(shortfall.uniqueName).find((un) =>
-      chain.recipeByProduct.has(un),
-    );
-    if (!productUn) return false;
-    if (!chain.build(productUn, shortfall.units, pool, blueprints, new Set())) return false;
-  }
-  return true;
 }
 
 /** Whether a foundry row can be started now: every ingredient in hand, or the

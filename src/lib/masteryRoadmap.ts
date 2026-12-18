@@ -16,8 +16,7 @@ type MasteryRoadmapAccess =
   | "foundryParts"
   | "craftParts"
   | "marketBlueprint"
-  | "craftResources"
-  | "farmResources";
+  | "needsResources";
 
 interface MissingMasteryComponent {
   component: ComponentInfo;
@@ -40,9 +39,6 @@ export interface MasteryRoadmapSourceItem extends ParsedItem {
   estimatedCost: number | null;
   owned: boolean;
   foundryState: FoundryState | undefined;
-  /** Every resource the item is still short of can be crafted from owned blueprints and
-   *  materials together, shortfall quantities and shared inputs included. Set by the view. */
-  resourcesCraftable?: boolean;
 }
 
 export interface MasteryRoadmapRecommendation extends MasteryRoadmapSourceItem {
@@ -202,10 +198,8 @@ const ACCESS_PRIORITY: Record<MasteryRoadmapAccess, number> = {
   // A Market blueprint is one credit purchase away, but the parts it needs are
   // still missing, so it ranks below everything the foundry can already finish.
   marketBlueprint: 7,
-  // Every part is in hand; only resources stand between it and the Foundry. The
-  // ones the player can already craft rank ahead of those that need farming.
-  craftResources: 8,
-  farmResources: 9,
+  // Every part is in hand; only resources stand between it and the Foundry.
+  needsResources: 8,
 };
 
 export function masteryBuildReadiness(
@@ -270,18 +264,6 @@ function marketBlueprintFinishesIt(item: MasteryRoadmapSourceItem): boolean {
   return missing.every((entry) => /\bblueprint$/i.test(entry.component.name.trim()));
 }
 
-/** The resources an item is short of, as units, when resources are all that is missing;
- *  empty when a part is missing too. What the Foundry would have to craft. */
-export function resourceShortfalls(
-  components: ComponentInfo[],
-): Array<{ uniqueName: string; units: number }> {
-  if (missingMasteryParts(components).length > 0) return [];
-  return missingMasteryResources(components).map((entry) => ({
-    uniqueName: entry.component.uniqueName ?? "",
-    units: entry.count,
-  }));
-}
-
 function onlyResourcesMissing(item: MasteryRoadmapSourceItem): boolean {
   if (item.components.length === 0) return false;
   return (
@@ -301,9 +283,7 @@ function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null
   if (partsWaitingInFoundry(item)) return "foundryParts";
   if (readiness === "craftParts") return "craftParts";
   if (marketBlueprintFinishesIt(item)) return "marketBlueprint";
-  if (onlyResourcesMissing(item)) {
-    return item.resourcesCraftable === true ? "craftResources" : "farmResources";
-  }
+  if (onlyResourcesMissing(item)) return "needsResources";
   return null;
 }
 
@@ -455,7 +435,7 @@ export function buildMasteryRoadmap(
       });
       // Listed resources can be bought, so Easy keeps the item and With Platinum
       // prices it too; every other access has nothing left to buy.
-      if (access !== "farmResources" && access !== "craftResources") continue;
+      if (access !== "needsResources") continue;
     }
 
     const relicPlan = calculateOwnedRelicCompletion(item, ownedRelicPools);
