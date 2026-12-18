@@ -5,7 +5,11 @@
 
 import manifests from "../src/data/tauFornaxJobManifests.json";
 import { rollChallengeBounties, type JobManifest } from "./bountyRoller";
-import { FORNAX_BOUNTY_BOARDS, type FornaxHub } from "../config/shared/bountyAlerts";
+import {
+  FORNAX_BOUNTY_BOARDS,
+  fornaxNodeMission,
+  type FornaxHub,
+} from "../config/shared/bountyAlerts";
 
 /** The 4 levelled jobs per hub, trimmed from DE's manifests
  *  /Lotus/Types/TauFornax/Jobs/Tau{Docks,Junkyard,Casino}JobManifest as
@@ -24,39 +28,12 @@ const FORNAX_LEVEL_TIERS: ReadonlyArray<[number, number]> = [
   [85, 90],
 ];
 
-/** The mission each Fornax hub node runs, as the in-game board titles its
- *  bounties. DE's region export names only the six fissure nodes, so the
- *  others would show their raw id. Hub and mission per the wiki's Fornax node
- *  list; the manifests' node-only challenges agree (TauNode103's only one is
- *  Assassination Fast Complete, TauNode113 has Mayhem High Value Destructibles).
- *  A Discord tester saw Mayhem, Spy, Survival, Racket on the Docks board and
- *  Assassination, Spy, Racket, Void Cascade on the Junkyard board. */
-const FORNAX_NODE_MISSIONS: Readonly<Record<string, string>> = {
-  // Manifold 90-BF (Docks)
-  TauNode113: "Mayhem",
-  TauNode120: "Racket",
-  TauNode122: "Spy",
-  TauNode125: "Survival",
-  // Elder Rustgarden (Junkyard)
-  TauNode103: "Assassination",
-  TauNode105: "Void Cascade",
-  TauNode121: "Racket",
-  TauNode123: "Spy",
-  // Lastbloom Lounge (Casino)
-  TauNode102: "Assassination",
-  TauNode104: "Void Cascade",
-  TauNode112: "Mayhem",
-  TauNode124: "Survival",
-};
-
 /** The board title for a node: the region name when DE has one (it may be
  *  localised), else the node's mission, else the id. */
 function fornaxNodeTitle(nodeId: string, text: FornaxBountyText): string {
   const named = text.nodeName(nodeId);
   if (named && named !== nodeId) return named;
-  return Object.prototype.hasOwnProperty.call(FORNAX_NODE_MISSIONS, nodeId)
-    ? FORNAX_NODE_MISSIONS[nodeId]
-    : nodeId;
+  return fornaxNodeMission(nodeId) ?? nodeId;
 }
 
 const DIFFICULTY_TAIL = /(VeryHard|Hard|Easy|Normal)?(Challenge)?$/;
