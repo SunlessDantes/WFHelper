@@ -1077,6 +1077,63 @@ describe("items short only on resources", () => {
   });
 });
 
+describe("Easy order for a Market blueprint short on resources", () => {
+  const neurodes: ComponentInfo = {
+    name: "Neurodes",
+    uniqueName: "/Lotus/Types/Items/MiscItems/Neurode",
+    itemCount: 3,
+    ownedCount: 1,
+    resource: true,
+  };
+  const blueprint = (owned: boolean): ComponentInfo => ({
+    name: "Blueprint",
+    uniqueName: "/Bp",
+    owned,
+  });
+  const amphis = (blueprintOwned: boolean) =>
+    item({
+      name: "Amphis",
+      marketBuyable: true,
+      components: [blueprint(blueprintOwned), neurodes],
+    });
+  const order = (items: MasteryRoadmapSourceItem[]) =>
+    buildMasteryRoadmap(items).easy.map((entry) => entry.name);
+
+  it("ranks an item still missing its blueprint after one that only needs the same resources", () => {
+    const boltor = item({ name: "Boltor", components: [blueprint(true), neurodes] });
+
+    expect(order([amphis(false), boltor])).toEqual(["Boltor", "Amphis"]);
+    // The label and the resource line stay on the market card.
+    const entry = buildMasteryRoadmap([amphis(false)]).easy[0];
+    expect(entry.access).toBe("marketBlueprint");
+    expect(roadmapResourcesShort(entry).map(({ count }) => count)).toEqual([2]);
+  });
+
+  it("keeps a Market blueprint item with no resource shortfall ahead of needsResources", () => {
+    const rhino = item({
+      name: "Rhino",
+      marketBuyable: true,
+      components: [blueprint(false)],
+    });
+    const boltor = item({ name: "Boltor", components: [blueprint(true), neurodes] });
+
+    expect(order([boltor, rhino])).toEqual(["Rhino", "Boltor"]);
+  });
+
+  it.each([
+    ["a Market blueprint item with no shortfall", { masteryXpRemaining: 3_000 }, true],
+    ["a needsResources item with more XP", { masteryXpRemaining: 9_000 }, false],
+    ["a needsResources item with less XP", { masteryXpRemaining: 1_000 }, false],
+  ])("never lowers its rank by owning the blueprint, against %s", (_label, xp, otherIsMarket) => {
+    const other = otherIsMarket
+      ? item({ name: "Other", marketBuyable: true, components: [blueprint(false)], ...xp })
+      : item({ name: "Other", components: [blueprint(true), neurodes], ...xp });
+    const place = (owned: boolean) => order([amphis(owned), other]).indexOf("Amphis");
+
+    expect(place(true)).toBeLessThanOrEqual(place(false));
+  });
+});
+
 describe("Foundry units for a pending component", () => {
   // Vitrica needs 10 Purified Heciphron; one Foundry batch of it yields 10.
   const HECIPHRON = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";

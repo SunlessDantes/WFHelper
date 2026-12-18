@@ -238,10 +238,24 @@ const ACCESS_PRIORITY: Record<MasteryRoadmapAccess, number> = {
   craftParts: 6,
   // A Market blueprint is one credit purchase away, but the parts it needs are
   // still missing, so it ranks below everything the foundry can already finish.
+  // One that is also short on resources drops below needsResources (see easyRank),
+  // so buying the blueprint never ranks an item lower than before.
   marketBlueprint: 7,
   // Every part is in hand; only resources stand between it and the Foundry.
   needsResources: 8,
 };
+
+// A Market blueprint item short on resources needs both the purchase and the
+// farming, so it must trail an item that only needs the same farming.
+const MARKET_BLUEPRINT_NEEDS_RESOURCES_RANK = ACCESS_PRIORITY.needsResources + 1;
+
+function easyRank(entry: MasteryRoadmapRecommendation): number {
+  const access = entry.access as MasteryRoadmapAccess;
+  if (access === "marketBlueprint" && roadmapResourcesShort(entry).length > 0) {
+    return MARKET_BLUEPRINT_NEEDS_RESOURCES_RANK;
+  }
+  return ACCESS_PRIORITY[access];
+}
 
 export function masteryBuildReadiness(
   components: ComponentInfo[],
@@ -507,8 +521,7 @@ export function buildMasteryRoadmap(
 
   easy.sort(
     (a, b) =>
-      ACCESS_PRIORITY[a.access as MasteryRoadmapAccess] -
-        ACCESS_PRIORITY[b.access as MasteryRoadmapAccess] ||
+      easyRank(a) - easyRank(b) ||
       b.masteryXpRemaining - a.masteryXpRemaining ||
       a.name.localeCompare(b.name),
   );
