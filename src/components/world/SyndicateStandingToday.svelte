@@ -4,30 +4,22 @@
   import ThemedButton from "../ThemedButton.svelte";
   import { locale, tr } from "../../lib/i18n.js";
   import { writtenToday } from "../../lib/syndicates/overview.js";
-  import { standingToday } from "../../lib/syndicates/standingToday.js";
+  import type { StandingTodayRow } from "../../lib/syndicates/standingToday.js";
   import { inventoryData, inventoryModifiedAt } from "../../stores/data.js";
-  import { syndicateGoals } from "../../stores/syndicateGoals.js";
   import { ensureSyndicateWiki, syndicateWiki } from "../../stores/syndicateWiki.js";
 
   interface Props {
     nowMs: number;
+    /** Derived once by the Dailies tab, which also searches these names. */
+    rows: StandingTodayRow[];
   }
 
-  const { nowMs }: Props = $props();
+  const { nowMs, rows }: Props = $props();
 
   onMount(() => {
     void ensureSyndicateWiki();
   });
 
-  const rows = $derived(
-    standingToday(
-      $syndicateWiki.data?.syndicates ?? [],
-      $inventoryData,
-      nowMs,
-      $inventoryModifiedAt,
-      $syndicateGoals,
-    ),
-  );
   // Before the first sync of the day the pools read as full, which is right for
   // the reset but blind to anything earned since without a sync.
   const stale = $derived(!writtenToday(nowMs, $inventoryModifiedAt));

@@ -3,7 +3,7 @@ import type { RawInventoryData } from "../../types/inventory.js";
 import { dailyCapInfo } from "./detail.js";
 import { affiliationOf } from "./rankup.js";
 
-interface StandingTodayRow {
+export interface StandingTodayRow {
   /** The syndicate tag, or "aligned" for the six that share one pool. */
   key: string;
   names: string[];

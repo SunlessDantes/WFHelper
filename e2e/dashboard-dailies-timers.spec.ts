@@ -1,8 +1,15 @@
 import { test, expect, type Page } from "@playwright/test";
 
-import { CUSTOM_TIMERS_GET, DB_GET_SYNDICATE_WIKI } from "../config/shared/ipcChannels";
+import {
+  CUSTOM_TIMERS_GET,
+  CUSTOM_TIMERS_UPDATED,
+  DB_GET_SYNDICATE_WIKI,
+  DB_GET_WORLD_STATE,
+} from "../config/shared/ipcChannels";
+import type { WorldStateRaw } from "../services/types/gameData";
 import { nextDailyResetUtc } from "../src/lib/format";
 import { BUILTIN_TASKS } from "../src/lib/world/dailies";
+import type { WorldState } from "../src/types/world";
 import {
   closeElectronTestHarness,
   evaluateInMain,
@@ -256,6 +263,113 @@ test("today's standing says when the syndicate list fails to load and retries", 
   }
 });
 
+test("the timer card reads the file state again once a broadcast shows reads work", async () => {
+  test.setTimeout(180_000);
+  const soon = Date.now() + 2 * HOUR;
+  const harness = await launchElectronTestHarness("wfh-dash-timers-reread-", {
+    userDataFiles: {
+      "custom-timers.json": { timers: [intervalTimer("rec1", "Loid Voca", true, soon)] },
+    },
+  });
+  try {
+    const { page, app } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    // The first read fails; later ones report a recovered file, as the real
+    // handler would for this seed.
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, args) => {
+        const scope = globalThis as unknown as { timerReads: number };
+        scope.timerReads = 0;
+        ipcMain.removeHandler(args.channel);
+        ipcMain.handle(args.channel, () => {
+          scope.timerReads += 1;
+          if (scope.timerReads === 1) throw new Error("busy");
+          return { timers: [args.timer], store: "recovered" };
+        });
+      },
+      { channel: CUSTOM_TIMERS_GET, timer: intervalTimer("rec1", "Loid Voca", true, soon) },
+    );
+    await page.reload();
+    await openDashboard(page);
+    const timers = page.locator('[data-widget="widget.customTimers"]');
+    await expect(timers.locator('[data-widget-error="widget.customTimers"]')).toBeVisible();
+    await expect(timers.locator("[data-widget-store]")).toHaveCount(0);
+
+    await evaluateInMain(
+      app,
+      ({ BrowserWindow }, args) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          win.webContents.send(args.channel, [args.timer]);
+        }
+      },
+      { channel: CUSTOM_TIMERS_UPDATED, timer: intervalTimer("rec1", "Loid Voca", true, soon) },
+    );
+    await expect(timers.locator('[data-widget-store="recovered"]')).toContainText(
+      "could not be fully read",
+    );
+    await expect(timers.locator('[data-widget-error="widget.customTimers"]')).toHaveCount(0);
+    await expect(timers.locator("[data-widget-timer]")).toHaveCount(1);
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("the dailies card shows a pending sortie's own expiry", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchElectronTestHarness("wfh-dash-dailies-sortie-");
+  try {
+    const { page, app } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    await evaluateInMain(
+      app,
+      ({ app: electronApp, ipcMain }, channel) => {
+        const moduleApi = process.getBuiltinModule("module") as typeof import("node:module");
+        const load = moduleApi.createRequire(`${electronApp.getAppPath()}/.electron-build/main.js`);
+        const parser = load("./services/worldStateParser.js") as {
+          parseRaw: (raw: WorldStateRaw) => WorldState;
+        };
+        const world = parser.parseRaw({
+          Sorties: [
+            {
+              _id: { $oid: "sortie-expiry-fixture" },
+              Activation: { $date: { $numberLong: String(Date.now() - 60_000) } },
+              // Ends well before the next midnight UTC reset unless that is near.
+              Expiry: { $date: { $numberLong: String(Date.now() + 90 * 60_000) } },
+              Boss: "SORTIE_BOSS_ALAD_V",
+              Variants: [
+                {
+                  node: "SolNode25",
+                  missionType: "MT_RESCUE",
+                  modifierType: "SORTIE_MODIFIER_LOW_ENERGY",
+                },
+              ],
+            },
+          ],
+        });
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => world);
+      },
+      DB_GET_WORLD_STATE,
+    );
+    await page.reload();
+    await openDashboard(page);
+    const dailies = page.locator('[data-widget="widget.dailies"]');
+    const expiry = dailies.locator('[data-dailies-pending-expiry="sortie"]');
+    await expect(expiry).toHaveText(/\d/);
+    const reset = dailies.locator('[data-dailies-reset="daily"]');
+    await expect(reset).toContainText("Resets in");
+    expect(await expiry.innerText()).not.toBe(
+      (await reset.innerText()).replace("Resets in ", "").trim(),
+    );
+    // Tasks that end with the group's reset carry no countdown of their own.
+    await expect(dailies.locator('[data-dailies-pending-expiry="dailyFocus"]')).toHaveCount(0);
+    await shoot(page, "dashboard-sortie-expiry");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
 test.describe("Dashboard dailies and timer cards", () => {
   test.setTimeout(180_000);
 
@@ -341,6 +455,25 @@ test.describe("Dashboard dailies and timer cards", () => {
       path: test.info().outputPath("dailies-standing-today.png"),
       animations: "disabled",
     });
+  });
+
+  test("searching a syndicate name finds the standing task that lists it", async () => {
+    await openView(page, "world");
+    await page.locator('[data-tour-tab="dailies"]').click();
+    const search = page.locator("[data-tracker-search]");
+    const standing = page.locator('[data-task="syndicateStanding"]');
+    await expect(standing).toHaveCount(1);
+
+    // A member of the shared pool is only named inside the standing strip.
+    await search.fill("Steel Meridian");
+    await expect(standing).toHaveCount(1);
+    // So is an independent syndicate.
+    await search.fill("Ostron");
+    await expect(standing).toHaveCount(1);
+    // A syndicate the player has no standing with is not listed there.
+    await search.fill("Perrin Sequence");
+    await expect(standing).toHaveCount(0);
+    await search.fill("");
   });
 
   test("caps a long timer list at the row limit with a footer", async () => {

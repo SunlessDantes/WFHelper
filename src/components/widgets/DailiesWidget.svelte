@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { nextDailyResetUtc, nextWeeklyResetUtc, timeTo } from "../../lib/format.js";
+  import { nextDailyResetUtc, nextWeeklyResetUtc, parseIsoDate, timeTo } from "../../lib/format.js";
   import { tr, type MessageKey } from "../../lib/i18n.js";
   import { loadTracker, trackerSummary } from "../../lib/world/dailies.js";
   import { autoTrackerState } from "../../lib/world/dailiesAuto.js";
-  import { trackerExpiries } from "../../lib/world/dailiesLive.js";
+  import { trackerExpiries, trackerLive } from "../../lib/world/dailiesLive.js";
   import { dashboardLayout, settingNumber, widgetSettings } from "../../stores/dashboard.js";
   import { inventoryData, inventoryModifiedAt } from "../../stores/data.js";
   import { worldData } from "../../stores/world.js";
@@ -38,6 +38,7 @@
       autoTrackerState($inventoryData, wd, nowCoarseMs, $inventoryModifiedAt),
       new Date(nowCoarseMs),
       trackerExpiries(wd),
+      (id) => trackerLive(id, wd, $tr, nowCoarseMs).expiry,
     ),
   );
   const shown = $derived(summary.pending.slice(0, limit));
@@ -52,6 +53,11 @@
   function resetIn(group: "daily" | "weekly"): string {
     const now = new Date(nowMs);
     return timeTo(group === "daily" ? nextDailyResetUtc(now) : nextWeeklyResetUtc(now), nowMs);
+  }
+
+  function expiresIn(expiry: string): string {
+    const date = parseIsoDate(expiry);
+    return date ? timeTo(date, nowMs) : "";
   }
 </script>
 
@@ -98,6 +104,13 @@
           {#if task.target > 1}
             <span class="shrink-0 tabular-nums text-xs text-text-muted"
               >{task.count}/{task.target}</span
+            >
+          {/if}
+          {#if task.expiry}
+            <span
+              class="shrink-0 tabular-nums text-xs text-text-muted"
+              title={$tr("dailies.resetsIn", { time: expiresIn(task.expiry) })}
+              data-dailies-pending-expiry={task.id}>{expiresIn(task.expiry)}</span
             >
           {/if}
           <span class="shrink-0 text-[0.68rem] uppercase tracking-[0.06em] text-text-muted">

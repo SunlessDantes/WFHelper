@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { standingToday } from "../../lib/syndicates/standingToday.js";
+  import { syndicateGoals } from "../../stores/syndicateGoals.js";
+  import { syndicateWiki } from "../../stores/syndicateWiki.js";
   import CollapsibleSection from "../CollapsibleSection.svelte";
   import { nextDailyResetUtc, nextWeeklyResetUtc, parseIsoDate, timeTo } from "../../lib/format.js";
   import { locale, tr, type MessageKey, type Translator } from "../../lib/i18n.js";
@@ -129,6 +132,8 @@
     period: string;
     wiki?: string | undefined;
     expiry?: string | null | undefined;
+    /** Syndicate names the standing strip shows when expanded, for search. */
+    standing?: string[] | undefined;
   }
 
   function taskRow(base: Partial<Row> & Pick<Row, "id" | "label" | "group" | "periodKey">): Row {
@@ -178,6 +183,17 @@
     return kind === "coda" ? codaBatch(nowMs).weapons : TENET_MELEE_STOCK;
   }
 
+  // One derivation feeds both the strip under the standing task and its search.
+  const standingRows = $derived(
+    standingToday(
+      $syndicateWiki.data?.syndicates ?? [],
+      $inventoryData,
+      nowMs,
+      $inventoryModifiedAt,
+      $syndicateGoals,
+    ),
+  );
+
   const seasonStanding = $derived(
     nightwaveSeasonStanding($inventoryData, wd?.nightwave?.affiliationTag),
   );
@@ -223,6 +239,12 @@
         vendor: VENDOR_ROWS[task.id],
         calendar: live.calendar?.length ? live.calendar : undefined,
         expiry: live.expiry,
+        standing:
+          task.id === "syndicateStanding"
+            ? standingRows.flatMap((entry) =>
+                entry.shared ? [t("dailies.standingToday.aligned"), ...entry.names] : entry.names,
+              )
+            : undefined,
       };
     });
   }
@@ -327,6 +349,7 @@
     ) {
       return true;
     }
+    if (row.standing?.some((name) => name.toLowerCase().includes(needle))) return true;
     if (row.vendor && vendorWeaponNames(row.vendor).some((n) => n.toLowerCase().includes(needle))) {
       return true;
     }
@@ -683,7 +706,7 @@
                 {/if}
               {/if}
               {#if row.id === "syndicateStanding"}
-                <SyndicateStandingToday {nowMs} />
+                <SyndicateStandingToday {nowMs} rows={standingRows} />
               {/if}
             {/if}
           {/each}

@@ -462,6 +462,8 @@ interface PendingTask {
   group: SummaryGroup;
   count: number;
   target: number;
+  /** The task's own expiry, only when it ends before or after its group's reset. */
+  expiry?: string;
 }
 
 interface TrackerSummary {
@@ -477,7 +479,12 @@ export function trackerSummary(
   auto: Readonly<Record<string, { count: number }>>,
   now: Date,
   expiries: TrackerExpiries,
+  liveExpiry: (id: string) => string | null | undefined = () => null,
 ): TrackerSummary {
+  const resets = {
+    daily: nextDailyResetUtc(now).getTime(),
+    weekly: nextWeeklyResetUtc(now).getTime(),
+  };
   const summary: TrackerSummary = {
     done: { daily: 0, weekly: 0 },
     total: { daily: 0, weekly: 0 },
@@ -490,7 +497,12 @@ export function trackerSummary(
     const count = taskCount(state, task.id, periodKey, now.getTime(), auto[task.id]?.count);
     summary.total[group] += 1;
     if (count >= task.target) summary.done[group] += 1;
-    else summary.pending.push({ ...pick(task), group, count, target: task.target });
+    else {
+      const expiry = task.label ? null : liveExpiry(task.id);
+      const ms = expiry ? Date.parse(expiry) : Number.NaN;
+      const own = expiry && Number.isFinite(ms) && ms !== resets[group] ? { expiry } : {};
+      summary.pending.push({ ...pick(task), group, count, target: task.target, ...own });
+    }
   }
   summary.pending.sort((a, b) => Number(a.group === "weekly") - Number(b.group === "weekly"));
   return summary;

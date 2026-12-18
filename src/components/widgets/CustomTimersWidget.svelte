@@ -42,24 +42,32 @@
     }
   }
 
+  async function read(): Promise<void> {
+    try {
+      const snapshot = await invoke("getCustomTimers");
+      timers = snapshot.timers;
+      store = snapshot.store;
+      failed = false;
+    } catch {
+      failed = true;
+    } finally {
+      loaded = true;
+    }
+  }
+
   onMount(() => {
     void refreshChannels();
     const stopFocus = onWindowRegainsFocus(() => void refreshChannels());
-    invoke("getCustomTimers")
-      .then((snapshot) => {
-        timers = snapshot.timers;
-        store = snapshot.store;
-      })
-      .catch(() => {
-        failed = true;
-      })
-      .finally(() => {
-        loaded = true;
-      });
+    void read();
     const stopUpdates = on("custom-timers-updated", (next) => {
       timers = next;
-      failed = false;
       loaded = true;
+      // A broadcast means a read works; the file's state is read again, as the
+      // failed read never reported it.
+      if (failed) {
+        failed = false;
+        void read();
+      }
     });
     return () => {
       stopFocus();

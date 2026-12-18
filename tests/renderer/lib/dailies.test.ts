@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { en } from "../../../src/i18n/en.js";
+import { nextDailyResetUtc } from "../../../src/lib/format.js";
 import {
   BUILTIN_TASKS,
   addCustomTask,
@@ -380,6 +381,26 @@ describe("trackerSummary", () => {
       label: "Loid Voca",
       group: "weekly",
     });
+  });
+
+  it("carries a pending task's own expiry when it ends before the group reset", () => {
+    const sortieEnds = "2026-08-24T18:00:00.000Z";
+    const live: Record<string, string> = {
+      sortie: sortieEnds,
+      // Same instant as the daily reset, so the group countdown already says it.
+      simaris: nextDailyResetUtc(now).toISOString(),
+      kahl: "not a date",
+    };
+    const summary = trackerSummary(emptyState(), {}, now, NO_EXPIRIES, (id) => live[id]);
+    const byId = (id: string) => summary.pending.find((task) => task.id === id);
+
+    expect(byId("sortie")?.expiry).toBe(sortieEnds);
+    expect(byId("simaris")).not.toHaveProperty("expiry");
+    expect(byId("kahl")).not.toHaveProperty("expiry");
+    expect(byId("dailyFocus")).not.toHaveProperty("expiry");
+    expect(trackerSummary(emptyState(), {}, now, NO_EXPIRIES).pending[0]).not.toHaveProperty(
+      "expiry",
+    );
   });
 
   it("drops yesterday's ticks after the daily reset", () => {
