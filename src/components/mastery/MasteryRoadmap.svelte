@@ -52,7 +52,7 @@
     return roadmapResourcesShort(item)
       .map(
         ({ component, count }) =>
-          `${count.toLocaleString($locale)}× ${component.displayName || component.name}`,
+          `${count.toLocaleString($locale)}× ${itemLabel(component) || $tr("mastery.componentFallback")}`,
       )
       .join(", ");
   }

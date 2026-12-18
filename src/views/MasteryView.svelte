@@ -23,7 +23,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke, on, send } from "../lib/ipc.js";
-  import { itemLabel } from "../lib/itemLabel.js";
+  import { itemLabel, withDbComponentName } from "../lib/itemLabel.js";
   import { SvelteMap } from "svelte/reactivity";
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
@@ -428,7 +428,11 @@
         item.category === "Warframes" && isSubsumableFrame(item.name)
           ? isFrameSubsumed(item.name, subsumed)
           : undefined;
-      const components = (item.components || []).map((comp) => {
+      const components = (item.components || []).map((rawComp) => {
+        const comp = withDbComponentName(
+          rawComp,
+          rawComp.uniqueName ? db?.[rawComp.uniqueName] : undefined,
+        );
         // Sets name a part ...Component while the foundry builds ...Blueprint.
         const buildingUnits = comp.uniqueName
           ? componentBuildingUnits(comp.uniqueName, foundry.byUnique, foundry.unitsByUnique)
