@@ -23,7 +23,9 @@ export function isCraftingResource(uniqueName: string): boolean {
   return /\/(MiscItems|Research)\//i.test(uniqueName);
 }
 
-const RESOURCE_TYPES = new Set(["resource", "gem", "plant"]);
+// WFCD files cut gems, alloys and fish parts under Misc with their own type, apart
+// from Resources: Purified Heciphron is "Misc"/"Cut Gem", Fersteel Alloy "Misc"/"Alloy".
+const RESOURCE_TYPES = new Set(["resource", "gem", "plant", "cut gem", "alloy", "fish part"]);
 
 /** A farmed recipe ingredient. The path pattern misses Pathos Clamp, Cetus Wisp and
  *  the Zariman and Entrati drops, so the catalog's own category and type decide too. */

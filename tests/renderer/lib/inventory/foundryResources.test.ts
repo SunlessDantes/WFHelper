@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  craftableProductNames,
+  canCraftShortfall,
   foundryClaimableProducts,
-  isCraftableProduct,
   isFoundryBuildClaimable,
 } from "../../../../src/lib/inventory/foundryResources.js";
 import type {
@@ -91,52 +90,111 @@ describe("foundryClaimableProducts", () => {
   });
 });
 
-describe("craftableProductNames", () => {
-  const ORE = "/Lotus/Types/Items/MiscItems/Ferrite";
-  const ALLOY = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
-  const ALLOY_BP = "/Lotus/Types/Recipes/Components/FersteelAlloyBlueprint";
+describe("canCraftShortfall", () => {
+  const GEM = "/Lotus/Types/Items/MiscItems/Gems/RawGem";
+  const NOCTRUL = "/Lotus/Types/Items/Gems/HeartNoctrulItem";
+  const NOCTRUL_BP = "/Lotus/Types/Recipes/Components/HeartNoctrulBlueprint";
+  const PLATE = "/Lotus/Types/Items/MiscItems/AlloyPlate";
+  const NEURODE = "/Lotus/Types/Items/MiscItems/NeurodeItem";
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCellItem";
+  const NEURODE_BP = "/Lotus/Types/Recipes/Components/NeurodeBlueprint";
+  const CELL_BP = "/Lotus/Types/Recipes/Components/OrokinCellBlueprint";
   const db: Record<string, ItemDbEntry> = {
-    [ALLOY]: {
-      name: "Fersteel Alloy",
-      recipe: { buildPrice: 0, buildTime: 0, num: 20, ingredients: [] },
+    [NOCTRUL]: {
+      name: "Heart Noctrul",
+      recipe: { buildPrice: 0, buildTime: 0, num: 10, ingredients: [] },
     },
-    [ALLOY_BP]: { name: "Fersteel Alloy Blueprint", reusableBlueprint: true },
+    [NOCTRUL_BP]: { name: "Heart Noctrul Blueprint", reusableBlueprint: true },
+    [NEURODE_BP]: { name: "Neurode Blueprint", reusableBlueprint: true },
+    [CELL_BP]: { name: "Orokin Cell Blueprint", reusableBlueprint: true },
   };
-  const recipe = (overrides: Partial<FoundryRecipeItem> = {}): FoundryRecipeItem => ({
-    name: "Fersteel Alloy",
+  const recipe = (
+    product: string,
+    blueprint: string,
+    ingredients: Array<{ uniqueName: string; count: number }>,
+    count = 1,
+  ): FoundryRecipeItem => ({
+    name: "x",
     imageUrl: null,
-    count: 1,
-    uniqueName: ALLOY_BP,
-    productUniqueName: ALLOY,
+    count,
+    uniqueName: blueprint,
+    productUniqueName: product,
     isIngredient: true,
     category: "Misc",
-    ingredients: [{ uniqueName: ORE, count: 800 }],
+    ingredients,
     buildPrice: 0,
     buildTime: 0,
-    ...overrides,
+  });
+  const noctrul = recipe(NOCTRUL, NOCTRUL_BP, [{ uniqueName: GEM, count: 10 }]);
+
+  it("needs as many runs as the shortfall takes, not one batch (Battacor wants 25, a run makes 10)", () => {
+    const need = [{ uniqueName: NOCTRUL, units: 25 }];
+    expect(canCraftShortfall(need, [], [noctrul], new Map([[GEM, 10]]), db)).toBe(false);
+    expect(canCraftShortfall(need, [], [noctrul], new Map([[GEM, 29]]), db)).toBe(false);
+    expect(canCraftShortfall(need, [], [noctrul], new Map([[GEM, 30]]), db)).toBe(true);
   });
 
-  it("names the product of a held blueprint whose ore is in hand", () => {
-    const products = craftableProductNames([recipe()], new Map([[ORE, 1000]]), db);
-    expect([...products]).toEqual([ALLOY]);
+  it("spends a consumed blueprint once per run", () => {
+    const consumed = { ...db, [NOCTRUL_BP]: { name: "bp" } };
+    const need = [{ uniqueName: NOCTRUL, units: 25 }];
+    const owned = new Map([[GEM, 100]]);
+    expect(canCraftShortfall(need, [], [{ ...noctrul, count: 2 }], owned, consumed)).toBe(false);
+    expect(canCraftShortfall(need, [], [{ ...noctrul, count: 3 }], owned, consumed)).toBe(true);
   });
 
-  it("leaves the product out when the ore falls short", () => {
-    expect(craftableProductNames([recipe()], new Map([[ORE, 100]]), db).size).toBe(0);
+  it("lets two resources share one input only once (Vectis: Neurode and Orokin Cell both eat Alloy Plate)", () => {
+    const recipes = [
+      recipe(NEURODE, NEURODE_BP, [{ uniqueName: PLATE, count: 50_000 }]),
+      recipe(CELL, CELL_BP, [{ uniqueName: PLATE, count: 50_000 }]),
+    ];
+    const single = [
+      { uniqueName: NEURODE, units: 1 },
+      { uniqueName: CELL, units: 1 },
+    ];
+    expect(canCraftShortfall(single, [], recipes, new Map([[PLATE, 50_000]]), db)).toBe(false);
+    expect(canCraftShortfall(single, [], recipes, new Map([[PLATE, 100_000]]), db)).toBe(true);
   });
 
-  it("leaves out a recipe that names no product", () => {
-    const products = craftableProductNames(
-      [recipe({ productUniqueName: null })],
-      new Map([[ORE, 1000]]),
-      db,
+  it("leaves the final recipe's own ingredient out of what a resource recipe may eat", () => {
+    const recipes = [recipe(NEURODE, NEURODE_BP, [{ uniqueName: PLATE, count: 100 }])];
+    const need = [{ uniqueName: NEURODE, units: 1 }];
+    const owned = new Map([[PLATE, 150]]);
+    // The final build keeps 100 Plate for itself, so 50 is left for the Neurode run.
+    expect(canCraftShortfall(need, [{ uniqueName: PLATE, count: 100 }], recipes, owned, db)).toBe(
+      false,
     );
-    expect(products.size).toBe(0);
+    expect(canCraftShortfall(need, [], recipes, owned, db)).toBe(true);
+    expect(canCraftShortfall(need, [{ uniqueName: PLATE, count: 50 }], recipes, owned, db)).toBe(
+      true,
+    );
   });
 
-  it("matches a set's Component spelling to the Blueprint spelling", () => {
-    const names = new Set([ALLOY_BP]);
-    expect(isCraftableProduct(ALLOY_BP.replace(/Blueprint$/, "Component"), names)).toBe(true);
-    expect(isCraftableProduct("/Lotus/Other", names)).toBe(false);
+  it("is false for a shortfall with no recipe, and when nothing is short", () => {
+    const owned = new Map([[GEM, 1000]]);
+    expect(
+      canCraftShortfall([{ uniqueName: "/Lotus/Nope", units: 1 }], [], [noctrul], owned, db),
+    ).toBe(false);
+    expect(canCraftShortfall([], [], [noctrul], owned, db)).toBe(false);
+  });
+
+  it("finds a recipe by the Component spelling a set uses", () => {
+    const component = NOCTRUL_BP.replace(/Blueprint$/, "Component");
+    const recipes = [recipe(NOCTRUL_BP, NOCTRUL_BP, [{ uniqueName: GEM, count: 10 }])];
+    const dbNoNum = { ...db, [NOCTRUL_BP]: { name: "bp", reusableBlueprint: true } };
+    expect(
+      canCraftShortfall(
+        [{ uniqueName: component, units: 1 }],
+        [],
+        recipes,
+        new Map([[GEM, 10]]),
+        dbNoNum,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not touch the caller's inventory map", () => {
+    const owned = new Map([[GEM, 30]]);
+    canCraftShortfall([{ uniqueName: NOCTRUL, units: 25 }], [], [noctrul], owned, db);
+    expect(owned.get(GEM)).toBe(30);
   });
 });

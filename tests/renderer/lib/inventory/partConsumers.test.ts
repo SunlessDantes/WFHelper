@@ -204,6 +204,17 @@ describe("isRecipeResource", () => {
     expect(isRecipeResource(CETUS_WISP, { category: "Misc", type: "Key" })).toBe(false);
   });
 
+  it("reads the WFCD Misc types for cut gems, alloys and fish parts", () => {
+    const heciphron = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+    const alloy = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
+    const fishPart = "/Lotus/Types/Items/Fish/FishParts/DeimosOrokinFishAPartItem";
+    expect(isCraftingResource(heciphron)).toBe(false);
+    expect(isRecipeResource(heciphron, { category: "Misc", type: "Cut Gem" })).toBe(true);
+    expect(isRecipeResource(alloy, { category: "Misc", type: "Alloy" })).toBe(true);
+    expect(isRecipeResource(fishPart, { category: "Misc", type: "Fish Part" })).toBe(true);
+    expect(isRecipeResource(heciphron, { category: "Misc", type: "Key" })).toBe(false);
+  });
+
   it("keeps the path rule when the catalog has no entry", () => {
     expect(isRecipeResource(CELL, undefined)).toBe(true);
     expect(isRecipeResource(PATHOS_CLAMP, undefined)).toBe(false);

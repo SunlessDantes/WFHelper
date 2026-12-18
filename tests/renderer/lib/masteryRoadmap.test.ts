@@ -9,6 +9,7 @@ import {
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
+  resourceShortfalls,
   roadmapResourcesShort,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
@@ -999,42 +1000,85 @@ describe("resources the player can craft", () => {
     ownedCount: 0,
     resource: true,
   };
-  const accessOf = (components: ComponentInfo[]) =>
-    buildMasteryRoadmap([item({ name: "Quartakk", components })]).easy.map((e) => e.access);
+  const accessOf = (components: ComponentInfo[], resourcesCraftable?: boolean) =>
+    buildMasteryRoadmap([
+      item({
+        name: "Quartakk",
+        components,
+        ...(resourcesCraftable === undefined ? {} : { resourcesCraftable }),
+      }),
+    ]).easy.map((e) => e.access);
 
-  it("points to the Foundry when every missing resource is craftable", () => {
-    expect(accessOf([bp, alloy({ craftable: true })])).toEqual(["craftResources"]);
+  it("points to the Foundry when the view says the shortfall is craftable", () => {
+    expect(accessOf([bp, alloy()], true)).toEqual(["craftResources"]);
   });
 
-  it("still says farm when the resource is not craftable", () => {
+  it("says farm when the shortfall is not craftable or the view did not check", () => {
+    expect(accessOf([bp, alloy()], false)).toEqual(["farmResources"]);
     expect(accessOf([bp, alloy()])).toEqual(["farmResources"]);
   });
 
-  it("says farm when only some of the missing resources are craftable", () => {
-    expect(accessOf([bp, alloy({ craftable: true }), cells])).toEqual(["farmResources"]);
-  });
-
-  it("ignores a craftable flag on a resource that is already covered", () => {
-    expect(accessOf([bp, alloy({ craftable: true, ownedCount: 15 }), cells])).toEqual([
-      "farmResources",
-    ]);
+  it("never reads the item flag as craftable while a part is still missing", () => {
+    const missingPart = { name: "Barrel", uniqueName: "/Barrel", owned: false };
+    expect(accessOf([missingPart, alloy()], true)).toEqual([]);
   });
 
   it("ranks craftable resources ahead of farmed ones and keeps the shortfall line", () => {
     const roadmap = buildMasteryRoadmap([
       item({ name: "A Farm", components: [bp, cells] }),
-      item({ name: "Z Craft", components: [bp, alloy({ craftable: true })] }),
+      item({ name: "Z Craft", components: [bp, alloy()], resourcesCraftable: true }),
     ]);
 
     expect(roadmap.easy.map((entry) => entry.name)).toEqual(["Z Craft", "A Farm"]);
     expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([15]);
   });
 
-  it("does not add a platinum entry for a craftable item", () => {
+  it("lists a craftable item in platinum too once it has a priced estimate", () => {
     const roadmap = buildMasteryRoadmap([
-      item({ name: "Quartakk", estimatedCost: 50, components: [bp, alloy({ craftable: true })] }),
+      item({
+        name: "Quartakk",
+        estimatedCost: 50,
+        components: [bp, alloy()],
+        resourcesCraftable: true,
+      }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["craftResources"]);
+    expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Quartakk"]);
+  });
+
+  it("keeps a craftable item out of platinum while its resources are unpriced", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({
+        name: "Quartakk",
+        estimatedCost: null,
+        components: [bp, alloy()],
+        resourcesCraftable: true,
+      }),
     ]);
 
     expect(roadmap.platinum).toEqual([]);
+  });
+});
+
+describe("resourceShortfalls", () => {
+  const cell = (extra: Partial<ComponentInfo> = {}): ComponentInfo => ({
+    name: "Orokin Cell",
+    uniqueName: "/Cell",
+    itemCount: 25,
+    ownedCount: 5,
+    resource: true,
+    ...extra,
+  });
+
+  it("returns the units still short, net of owned and building", () => {
+    expect(resourceShortfalls([cell({ buildingUnits: 10 })])).toEqual([
+      { uniqueName: "/Cell", units: 10 },
+    ]);
+  });
+
+  it("returns nothing while a part is missing or a resource is covered", () => {
+    expect(resourceShortfalls([cell(), { name: "Barrel", uniqueName: "/Barrel" }])).toEqual([]);
+    expect(resourceShortfalls([cell({ ownedCount: 25 })])).toEqual([]);
   });
 });

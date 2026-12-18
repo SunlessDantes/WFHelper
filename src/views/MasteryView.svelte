@@ -40,7 +40,7 @@
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
   import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
-  import { craftableProductNames, isCraftableProduct } from "../lib/inventory/foundryResources.js";
+  import { canCraftShortfall } from "../lib/inventory/foundryResources.js";
   import { isRecipeResource } from "../lib/inventory/partConsumers.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
   import { masteryProjectionSubtext } from "../lib/masteryProjection.js";
@@ -52,6 +52,7 @@
     isComponentHeld,
     masteryBuildReadiness,
     masteryPartCounts,
+    resourceShortfalls,
   } from "../lib/masteryRoadmap.js";
   import {
     buildMasteryPlan,
@@ -99,7 +100,11 @@
   import { parseArchonShards, summarizeArchonShards } from "../lib/inventory/archonShards.js";
   import { fallbackNameFromUniqueName } from "../../config/shared/displayName.js";
   import { isFounderItem, masteryCategoryLabel } from "../lib/masteryCategories.js";
-  import type { MasteryCategoryStats, ProgressPair } from "../types/inventory.js";
+  import type {
+    FoundryRecipeItem,
+    MasteryCategoryStats,
+    ProgressPair,
+  } from "../types/inventory.js";
   import type { FoundryState } from "../types/filters.js";
 
   let withoutInventory = false;
@@ -404,9 +409,6 @@
   $: foundryIndex = buildFoundryIndex($foundryData, $itemDb);
   $: subsumedFamilies = buildSubsumedFamilySet($inventoryData, $itemDb);
 
-  // Passed into hydrateMasteryItems so the $: below tracks it.
-  $: craftableProducts = craftableProductNames($foundryData.recipes, $componentOwnership, $itemDb);
-
   $: archonShards = parseArchonShards($inventoryData);
   $: archonSummary = summarizeArchonShards(archonShards);
 
@@ -429,7 +431,7 @@
     subsumed: Set<string>,
     ownership: Map<string, number>,
     db: typeof $itemDb,
-    craftable: ReadonlySet<string>,
+    recipes: FoundryRecipeItem[],
   ) {
     if (!data) return [];
     return data.items.map((item) => {
@@ -470,12 +472,24 @@
               ) === "blueprint"
             : false,
           resource,
-          // Reusable blueprint and ore in hand: the player can start that batch now.
-          ...(resource && comp.uniqueName && isCraftableProduct(comp.uniqueName, craftable)
-            ? { craftable: true }
-            : {}),
         };
       });
+      // One check per item: its shortfalls share one inventory, and the final build
+      // keeps the resources it needs itself.
+      const shortfalls = resourceShortfalls(components);
+      const resourcesCraftable =
+        shortfalls.length > 0 &&
+        canCraftShortfall(
+          shortfalls,
+          components.flatMap((comp) =>
+            comp.uniqueName
+              ? [{ uniqueName: comp.uniqueName, count: Math.max(1, comp.itemCount ?? 1) }]
+              : [],
+          ),
+          recipes,
+          ownership,
+          db,
+        );
       const partsOwned =
         components.length > 0 ? masteryPartCounts(components.map(componentPartState)).built : null;
       const owned = item.currentlyOwned === true;
@@ -501,6 +515,7 @@
         owned,
         platinum: rootPrice,
         estimatedCost,
+        resourcesCraftable,
         buildable,
         partsOwned,
         foundryState: foundryStateOf(foundryStatus, buildable),
@@ -515,7 +530,7 @@
     subsumedFamilies,
     $componentOwnership,
     $itemDb,
-    craftableProducts,
+    $foundryData.recipes,
   );
   $: filtered = applySharedFiltersAndSort(
     hydratedMasteryItems
