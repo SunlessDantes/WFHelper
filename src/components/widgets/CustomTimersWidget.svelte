@@ -1,11 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { CustomTimer } from "../../../config/shared/customTimers.js";
+  import type { CustomTimer, CustomTimerStoreState } from "../../../config/shared/customTimers.js";
+  import type { NotificationChannelState } from "../../../config/shared/notifications.js";
   import { timeTo } from "../../lib/format.js";
   import { locale, tr } from "../../lib/i18n.js";
   import { invoke, on } from "../../lib/ipc.js";
-  import { nextRingLabel, upcomingTimers } from "../../lib/world/customTimers.js";
+  import {
+    nextRingLabel,
+    onWindowRegainsFocus,
+    timerStoreWarningKey,
+    timersMuted,
+    upcomingTimers,
+  } from "../../lib/world/customTimers.js";
   import { dashboardLayout, settingNumber, widgetSettings } from "../../stores/dashboard.js";
   import WidgetFrame from "./WidgetFrame.svelte";
 
@@ -20,13 +27,28 @@
   const CRITICAL_MS = 10 * 60_000;
 
   let timers = $state<CustomTimer[]>([]);
+  let store = $state<CustomTimerStoreState>("ok");
+  let channels = $state<NotificationChannelState | null>(null);
   let loaded = $state(false);
   let failed = $state(false);
 
+  /** Routing changes in Settings, so it is read again on return; a failed read
+   *  keeps what was last known. */
+  async function refreshChannels(): Promise<void> {
+    try {
+      channels = await invoke("getNotificationChannels");
+    } catch {
+      /* keep the previous routing */
+    }
+  }
+
   onMount(() => {
+    void refreshChannels();
+    const stopFocus = onWindowRegainsFocus(() => void refreshChannels());
     invoke("getCustomTimers")
       .then((snapshot) => {
         timers = snapshot.timers;
+        store = snapshot.store;
       })
       .catch(() => {
         failed = true;
@@ -34,11 +56,15 @@
       .finally(() => {
         loaded = true;
       });
-    return on("custom-timers-updated", (next) => {
+    const stopUpdates = on("custom-timers-updated", (next) => {
       timers = next;
       failed = false;
       loaded = true;
     });
+    return () => {
+      stopFocus();
+      stopUpdates();
+    };
   });
 
   const settings = $derived(widgetSettings($dashboardLayout, "widget.customTimers"));
@@ -46,6 +72,10 @@
   const upcoming = $derived(upcomingTimers(timers, nowMs));
   const shown = $derived(upcoming.slice(0, limit));
   const off = $derived(timers.length - upcoming.length);
+  const muted = $derived(timersMuted(channels));
+  // A timer file that was not read cleanly may be missing timers, so the plain
+  // empty text would be a false "nothing here".
+  const storeWarning = $derived(timerStoreWarningKey(store));
 </script>
 
 <WidgetFrame
@@ -53,10 +83,17 @@
   loading={!loaded}
   errorKey={failed ? "customTimers.loadFailed" : null}
   empty={upcoming.length === 0}
-  emptyKey={timers.length === 0 ? "customTimers.empty" : "dashboard.timers.allOff"}
+  emptyKey={storeWarning ??
+    (timers.length === 0 ? "customTimers.empty" : "dashboard.timers.allOff")}
   overflow={upcoming.length - shown.length}
 >
   {#snippet subtitle()}
+    {#if !failed && upcoming.length > 0 && muted}
+      <p class="m-0 text-xs text-warning" data-widget-muted>{$tr("customTimers.muted")}</p>
+    {/if}
+    {#if !failed && upcoming.length > 0 && storeWarning}
+      <p class="m-0 text-xs text-warning" data-widget-store={store}>{$tr(storeWarning)}</p>
+    {/if}
     {#if off > 0 && !failed}
       <p class="m-0 text-[0.68rem] uppercase tracking-[0.06em] text-text-muted" data-widget-status>
         {$tr("dashboard.timers.offCount", { count: String(off) })}

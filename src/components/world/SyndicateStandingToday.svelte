@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import ThemedButton from "../ThemedButton.svelte";
   import { locale, tr } from "../../lib/i18n.js";
   import { writtenToday } from "../../lib/syndicates/overview.js";
   import { standingToday } from "../../lib/syndicates/standingToday.js";
@@ -39,6 +40,15 @@
 {#if !$inventoryData}
   <p class="standing-note" data-standing-today="no-inventory">
     {$tr("dailies.standingToday.noInventory")}
+  </p>
+{:else if $syndicateWiki.status === "error"}
+  <div class="standing-note standing-error" role="alert" data-standing-today="error">
+    {$tr("syndicates.loadError")}
+    <ThemedButton onClick={ensureSyndicateWiki}>{$tr("common.retry")}</ThemedButton>
+  </div>
+{:else if $syndicateWiki.status !== "ready"}
+  <p class="standing-note" role="status" data-standing-today="loading">
+    {$tr("syndicates.loading")}
   </p>
 {:else if rows.length > 0}
   <div class="standing" data-standing-today>
@@ -88,6 +98,12 @@
     font-size: 0.7rem;
     margin: 0;
     padding: 0 0.75rem 0.4rem 2.05rem;
+  }
+
+  .standing-error {
+    align-items: center;
+    display: flex;
+    gap: 0.75rem;
   }
 
   .standing .standing-note {

@@ -1,8 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { CUSTOM_TIMERS_GET, DB_GET_SYNDICATE_WIKI } from "../config/shared/ipcChannels";
+import { nextDailyResetUtc } from "../src/lib/format";
 import { BUILTIN_TASKS } from "../src/lib/world/dailies";
 import {
   closeElectronTestHarness,
+  evaluateInMain,
   launchElectronTestHarness,
   openView,
   setLayoutViewport,
@@ -53,18 +56,200 @@ test("the dashboard dailies and timer cards say when there is nothing to show", 
     await setLayoutViewport(page, 1440, 1000);
     await openDashboard(page);
 
+    // Nothing tracked is its own state, not "everything is done".
     const dailies = page.locator('[data-widget="widget.dailies"]');
-    await expect(dailies.locator('[data-dailies-group="daily"]')).toContainText("0/0");
-    await expect(dailies.locator('[data-dailies-reset="daily"]')).toContainText("Resets in");
-    await expect(dailies.locator('[data-dailies-reset="weekly"]')).toContainText("Resets in");
-    await expect(dailies).toContainText("Everything you track is done until the next reset.");
+    await expect(dailies.locator('[data-widget-empty="widget.dailies"]')).toContainText(
+      "No daily or weekly tasks tracked.",
+    );
+    await expect(dailies).not.toContainText("are done until the next reset");
     await expect(dailies.locator("[data-dailies-pending]")).toHaveCount(0);
+    await expect(dailies.locator('[data-widget-open-empty="widget.dailies"]')).toBeVisible();
 
     const timers = page.locator('[data-widget="widget.customTimers"]');
     await expect(timers.locator('[data-widget-empty="widget.customTimers"]')).toContainText(
       "No timers yet",
     );
     await shoot(page, "dashboard-empty");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("the dailies card follows edits saved from another window", async () => {
+  test.setTimeout(180_000);
+  const hidden = BUILTIN_TASKS.map((task) => task.id);
+  const harness = await launchElectronTestHarness("wfh-dash-dailies-sync-", {
+    storage: {
+      "world-dailies": JSON.stringify({ progress: {}, hidden, periods: {}, custom: [], seq: 0 }),
+    },
+  });
+  try {
+    const { page } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    await openDashboard(page);
+    const dailies = page.locator('[data-widget="widget.dailies"]');
+    await expect(dailies.locator('[data-widget-empty="widget.dailies"]')).toBeVisible();
+
+    // A popped-out Dailies tab saves to the same storage and the other windows
+    // are told with a storage event, which is replayed here.
+    const save = (state: unknown) =>
+      page.evaluate((next) => {
+        localStorage.setItem("world-dailies", JSON.stringify(next));
+        window.dispatchEvent(new StorageEvent("storage", { key: "world-dailies" }));
+      }, state);
+    const task = { id: "c1", label: "Feed the kubrow", period: "daily", target: 1 };
+
+    await save({ progress: {}, hidden, periods: {}, custom: [task], seq: 1 });
+    await expect(dailies.locator('[data-dailies-group="daily"]')).toContainText("0/1");
+    await expect(dailies.locator('[data-dailies-pending="c1"]')).toContainText("Feed the kubrow");
+
+    const key = `daily:${nextDailyResetUtc(new Date()).toISOString()}`;
+    await save({
+      progress: { c1: { key, count: 1 } },
+      hidden,
+      periods: {},
+      custom: [task],
+      seq: 1,
+    });
+    await expect(dailies.locator('[data-dailies-group="daily"]')).toContainText("1/1");
+    await expect(dailies.locator("[data-dailies-pending]")).toHaveCount(0);
+    await expect(dailies).toContainText("Daily and weekly tasks are done until the next reset.");
+    await shoot(page, "dashboard-all-done");
+
+    await save({ progress: {}, hidden, periods: {}, custom: [], seq: 1 });
+    await expect(dailies.locator('[data-widget-empty="widget.dailies"]')).toContainText(
+      "No daily or weekly tasks tracked.",
+    );
+    await shoot(page, "dashboard-none-tracked");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("the timer card warns when the timer file was recovered or is locked", async () => {
+  test.setTimeout(180_000);
+  const soon = Date.now() + 2 * HOUR;
+  // A file without its schema version is read, then copied aside: "recovered".
+  const harness = await launchElectronTestHarness("wfh-dash-timers-store-", {
+    userDataFiles: {
+      "custom-timers.json": { timers: [intervalTimer("rec1", "Loid Voca", true, soon)] },
+    },
+  });
+  try {
+    const { page, app } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    await openDashboard(page);
+    const timers = page.locator('[data-widget="widget.customTimers"]');
+    await expect(timers.locator("[data-widget-timer]")).toHaveCount(1);
+    await expect(timers.locator('[data-widget-store="recovered"]')).toContainText(
+      "could not be fully read",
+    );
+    await shoot(page, "dashboard-timers-recovered");
+
+    // The same state with nothing to list says so instead of "No timers yet".
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => ({ timers: [], store: "locked" }));
+      },
+      CUSTOM_TIMERS_GET,
+    );
+    await page.reload();
+    await openDashboard(page);
+    const empty = page.locator('[data-widget-empty="widget.customTimers"]');
+    await expect(empty).toContainText("could not be read or backed up");
+    await expect(empty).not.toContainText("No timers yet");
+    await shoot(page, "dashboard-timers-locked");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("the timer card warns when custom timer notifications go nowhere", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchElectronTestHarness("wfh-dash-timers-muted-", {
+    userDataFiles: {
+      "custom-timers.json": {
+        schemaVersion: 1,
+        timers: [intervalTimer("mute1", "Loid Voca", true, Date.now() + 2 * HOUR)],
+      },
+    },
+  });
+  try {
+    const { page } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    await openDashboard(page);
+    const timers = page.locator('[data-widget="widget.customTimers"]');
+    await expect(timers.locator("[data-widget-timer]")).toHaveCount(1);
+    await expect(timers.locator("[data-widget-muted]")).toHaveCount(0);
+
+    await page.evaluate(() =>
+      window.api.setNotificationSourceChannels("customTimers", { native: false, webhook: false }),
+    );
+    await page.reload();
+    await openDashboard(page);
+    await expect(timers.locator("[data-widget-timer]")).toHaveCount(1);
+    await expect(timers.locator("[data-widget-muted]")).toContainText(
+      "Custom timer notifications are turned off",
+    );
+    await shoot(page, "dashboard-timers-muted");
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+test("today's standing says when the syndicate list fails to load and retries", async () => {
+  test.setTimeout(180_000);
+  const harness = await launchElectronTestHarness("wfh-standing-retry-", {
+    inventory: {
+      PlayerLevel: 15,
+      DailyAffiliation: 20_000,
+      Affiliations: [{ Tag: "SteelMeridianSyndicate", Standing: 1000, Title: 1 }],
+      Suits: [],
+    },
+  });
+  try {
+    const { page, app } = harness;
+    await setLayoutViewport(page, 1440, 1000);
+    // The real handler stays behind the wrapper, so a retry can reach it.
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, channel) => {
+        const scope = globalThis as unknown as { wikiFails: boolean };
+        const handlers = (
+          ipcMain as unknown as {
+            _invokeHandlers: Map<string, (...args: unknown[]) => unknown>;
+          }
+        )._invokeHandlers;
+        const original = handlers.get(channel);
+        if (!original) throw new Error(`no handler for ${channel}`);
+        scope.wikiFails = true;
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, (...args) => {
+          if (scope.wikiFails) throw new Error("offline");
+          return original(...args);
+        });
+      },
+      DB_GET_SYNDICATE_WIKI,
+    );
+    await openView(page, "world");
+    await page.locator('[data-tour-tab="dailies"]').click();
+    const failed = page.locator('[data-standing-today="error"]');
+    await expect(failed).toContainText("Couldn’t load syndicates.");
+    await expect(page.locator("[data-standing-row]")).toHaveCount(0);
+    const section = page.locator(".dailies-section").filter({ has: failed });
+    await section.screenshot({
+      path: test.info().outputPath("standing-load-error.png"),
+      animations: "disabled",
+    });
+
+    await evaluateInMain(app, () => {
+      (globalThis as unknown as { wikiFails: boolean }).wikiFails = false;
+    });
+    await failed.getByRole("button", { name: "Retry" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(page.locator("[data-standing-row]").first()).toContainText("today");
   } finally {
     await closeElectronTestHarness(harness);
   }

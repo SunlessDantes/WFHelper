@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+
   import { nextDailyResetUtc, nextWeeklyResetUtc, timeTo } from "../../lib/format.js";
   import { tr, type MessageKey } from "../../lib/i18n.js";
   import { loadTracker, trackerSummary } from "../../lib/world/dailies.js";
@@ -16,9 +18,15 @@
 
   const { nowMs, nowCoarseMs }: Props = $props();
 
-  // Read once: ticks happen on the World tab, which never shares the window with
-  // the dashboard, so this view always mounts after the last change.
-  const tracker = loadTracker();
+  // The Dailies tab can be popped out beside the dashboard and saves to the same
+  // storage, so edits made there arrive as a storage event in this window.
+  let tracker = $state(loadTracker());
+
+  onMount(() => {
+    const refresh = () => (tracker = loadTracker());
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  });
 
   const settings = $derived(widgetSettings($dashboardLayout, "widget.dailies"));
   const limit = $derived(settingNumber(settings, "limit", 5));
@@ -33,6 +41,8 @@
     ),
   );
   const shown = $derived(summary.pending.slice(0, limit));
+  // Nothing tracked is not the same as everything done.
+  const untracked = $derived(summary.total.daily + summary.total.weekly === 0);
 
   const GROUPS: Array<{ key: "daily" | "weekly"; labelKey: MessageKey }> = [
     { key: "daily", labelKey: "dailies.groupDaily" },
@@ -45,7 +55,12 @@
   }
 </script>
 
-<WidgetFrame widgetId="widget.dailies" overflow={summary.pending.length - shown.length}>
+<WidgetFrame
+  widgetId="widget.dailies"
+  empty={untracked}
+  emptyKey="dashboard.dailies.noneTracked"
+  overflow={summary.pending.length - shown.length}
+>
   <div class="flex flex-col gap-1.5">
     {#each GROUPS as group (group.key)}
       {@const done = summary.done[group.key]}

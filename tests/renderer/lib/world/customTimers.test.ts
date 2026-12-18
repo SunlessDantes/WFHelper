@@ -11,6 +11,8 @@ import {
   restoreToggleOnFailure,
   scheduleSummary,
   testNotSentKey,
+  timerStoreWarningKey,
+  timersMuted,
   timersSectionView,
   timerToForm,
   toLocalInput,
@@ -18,6 +20,7 @@ import {
   weekdayOptions,
 } from "../../../../src/lib/world/customTimers.js";
 import type { CustomTimer } from "../../../../config/shared/customTimers.js";
+import type { NotificationChannelState } from "../../../../config/shared/notifications.js";
 import type { Translator } from "../../../../src/lib/i18n.js";
 
 const t: Translator = (key, params) =>
@@ -390,5 +393,58 @@ describe("upcomingTimers", () => {
   it("moves a timer that just rang on to its next ring", () => {
     const [row] = upcomingTimers([timer("rang", true, NOW - HOUR)], NOW);
     expect(row?.left).toBe(23 * HOUR);
+  });
+});
+
+describe("timersMuted", () => {
+  function channels(
+    route: { native: boolean; webhook: boolean },
+    discordConfigured = false,
+  ): NotificationChannelState {
+    const status = (configured: boolean) => ({ configured, masked: "" });
+    const toggles = { native: true, webhook: false };
+    return {
+      webhooks: { discord: status(discordConfigured), generic: status(false) },
+      sources: {
+        worldState: toggles,
+        arbiSchedule: toggles,
+        whisper: toggles,
+        tradeToast: toggles,
+        marketAlerts: toggles,
+        test: toggles,
+        inventorySelections: toggles,
+        customTimers: route,
+      },
+      nativeOnlyWhileGameRunning: false,
+      discordPingUserId: "",
+    };
+  }
+
+  it("is quiet while routing is unknown, so no wrong warning shows", () => {
+    expect(timersMuted(null)).toBe(false);
+  });
+
+  it("is quiet while desktop notifications are on", () => {
+    expect(timersMuted(channels({ native: true, webhook: false }))).toBe(false);
+  });
+
+  it("is muted when neither desktop nor a webhook is on", () => {
+    expect(timersMuted(channels({ native: false, webhook: false }))).toBe(true);
+  });
+
+  it("needs a configured webhook behind the webhook toggle", () => {
+    expect(timersMuted(channels({ native: false, webhook: true }, false))).toBe(true);
+    expect(timersMuted(channels({ native: false, webhook: true }, true))).toBe(false);
+  });
+});
+
+describe("timerStoreWarningKey", () => {
+  it("has no warning for a file that was read cleanly", () => {
+    expect(timerStoreWarningKey("ok")).toBeNull();
+  });
+
+  it("names a recovered file and a locked one differently", () => {
+    expect(timerStoreWarningKey("recovered")).toBe("customTimers.storeRecovered");
+    expect(timerStoreWarningKey("locked")).toBe("customTimers.storeLocked");
   });
 });

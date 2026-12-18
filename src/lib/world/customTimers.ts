@@ -7,6 +7,7 @@ import {
   type TestCustomTimerResult,
   type TimerSchedule,
 } from "../../../config/shared/customTimers.js";
+import type { NotificationChannelState } from "../../../config/shared/notifications.js";
 import type { MessageKey, Translator } from "../i18n.js";
 
 /** A Forma takes 23 hours in the Foundry (the recipe's buildTime is 82800 s). */
@@ -163,6 +164,22 @@ export function rememberOpenTimerForm(form: TimerForm | null): void {
 /** The editor that was open when the section was last shown, or null. */
 export function recallOpenTimerForm(): TimerForm | null {
   return openForm ? cloneTimerForm(openForm) : null;
+}
+
+/** True when custom timers reach neither a desktop notification nor a configured
+ *  webhook. Unknown routing (a window that could not read it) is not muted, so no
+ *  warning beats a wrong one. */
+export function timersMuted(channels: NotificationChannelState | null): boolean {
+  if (!channels) return false;
+  const route = channels.sources.customTimers;
+  if (route.native) return false;
+  return !(route.webhook && Object.values(channels.webhooks).some((w) => w.configured));
+}
+
+/** The warning for a timer file that was not read cleanly, or null when it was. */
+export function timerStoreWarningKey(store: CustomTimerStoreState): MessageKey | null {
+  if (store === "ok") return null;
+  return store === "recovered" ? "customTimers.storeRecovered" : "customTimers.storeLocked";
 }
 
 /** What the section shows around its list, given how the first read went. A
