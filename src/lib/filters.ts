@@ -113,13 +113,22 @@ function isMastered(item: FilterableItem): boolean {
   return false;
 }
 
+const DIACRITIC_RE = /[\u00c0-\u024f]/;
+
+function foldDiacritics(value: string): string {
+  return DIACRITIC_RE.test(value) ? value.normalize("NFD").replace(/\p{M}/gu, "") : value;
+}
+
 function includesQuery(field: string | undefined, query: string): boolean {
-  return typeof field === "string" && field.toLowerCase().includes(query);
+  if (typeof field !== "string") return false;
+  const lower = field.toLowerCase();
+  if (lower.includes(query)) return true;
+  return DIACRITIC_RE.test(lower) && foldDiacritics(lower).includes(query);
 }
 
 /** The one search rule for every row shape; sparse rows (resources) just miss fields. */
 export function matchesSearch(item: FilterableItem, search: string): boolean {
-  const query = search.trim().toLowerCase();
+  const query = foldDiacritics(search.trim().toLowerCase());
   if (!query) return true;
 
   // Both names: the list shows the localized one but traders search in English.

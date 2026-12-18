@@ -40,6 +40,7 @@
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
   import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
+  import { mergeMaterialKeywords } from "../lib/mastery/materialSearch.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
   import { masteryProjectionSubtext } from "../lib/masteryProjection.js";
   import {
@@ -448,6 +449,7 @@
       });
       return {
         ...item,
+        keywords: mergeMaterialKeywords(item, db),
         masteryXpRemaining: item.masteryXpRemaining ?? 0,
         components,
         mastered,
