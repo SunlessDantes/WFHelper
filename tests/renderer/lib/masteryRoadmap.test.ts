@@ -917,9 +917,29 @@ describe("tradable resources in the platinum estimate", () => {
     expect(estimateMasteryPurchaseCost(null, components, price({ "Purified Heciphron": 12 }))).toBe(
       120,
     );
+    // The set price never covers gems, so it cannot cap a gem-only shortfall.
     expect(estimateMasteryPurchaseCost(90, components, price({ "Purified Heciphron": 12 }))).toBe(
-      90,
+      120,
     );
+  });
+
+  it("caps only the parts by the set price and adds the gems on top", () => {
+    const twoGems = { ...gems, itemCount: 2 };
+    expect(
+      estimateMasteryPurchaseCost(
+        25,
+        [{ name: "Blade", owned: false }, twoGems],
+        price({ Blade: 30, "Purified Heciphron": 10 }),
+      ),
+    ).toBe(45);
+    // A set price above the parts leaves the parts total in place.
+    expect(
+      estimateMasteryPurchaseCost(
+        50,
+        [{ name: "Blade", owned: false }, twoGems],
+        price({ Blade: 30, "Purified Heciphron": 10 }),
+      ),
+    ).toBe(50);
   });
 
   it("adds the gems to a missing priced part", () => {

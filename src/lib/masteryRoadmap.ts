@@ -166,29 +166,34 @@ export function estimateMasteryPurchaseCost(
 
   // An unpriced part means no estimate: quoting the full set for one missing
   // part reads as the part's price (issue #47).
-  let componentTotal = 0;
+  let partsTotal = 0;
   for (const entry of missing) {
     const price = componentPrice(entry.component);
     if (!isUsablePrice(price)) return null;
-    componentTotal += price * entry.count;
+    partsTotal += price * entry.count;
   }
 
   // A listed resource (a cut gem) is bought like a part, so an unknown price leaves
   // the total partial and gives no estimate. An unlisted one (Orokin Cells) is
   // farmed and adds nothing.
+  let resourceTotal = 0;
   let pricedResource = false;
   for (const entry of resources) {
     const price = componentPrice(entry.component);
     if (price === "unlisted") continue;
     if (!isUsablePrice(price)) return null;
-    componentTotal += price * entry.count;
+    resourceTotal += price * entry.count;
     pricedResource = true;
   }
   // Nothing buyable is missing (only farmed resources), so there is no cost to quote.
   if (missing.length === 0 && !pricedResource) return null;
+  if (missing.length === 0) return resourceTotal;
 
-  if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) return componentTotal;
-  return Math.min(rootPrice, componentTotal);
+  // The set price covers parts only, so resources are added on top, never capped by it.
+  if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) {
+    return partsTotal + resourceTotal;
+  }
+  return Math.min(rootPrice, partsTotal) + resourceTotal;
 }
 
 /** Units a pending Foundry batch yields, per product. One entry is one batch, and a
