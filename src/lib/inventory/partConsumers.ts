@@ -1,4 +1,7 @@
-import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
+import {
+  componentUniqueNameAliases,
+  isInfestedMechPart,
+} from "../../../config/shared/componentNames.js";
 import { mergeDuplicateIngredients } from "../../../config/shared/recipeRows.js";
 import { getFullSetOverride } from "./fullSetOverrides.js";
 import type { ItemDbEntry } from "../../types/inventory.js";
@@ -26,14 +29,19 @@ const RESOURCE_TYPES = new Set(["resource", "gem", "plant"]);
  *  the Zariman and Entrati drops, so the catalog's own category and type decide too. */
 export function isRecipeResource(uniqueName: string, entry: ItemDbEntry | undefined): boolean {
   if (/\/Types\/Recipes\//i.test(uniqueName)) return false;
-  if (entry?.masterable === true || entry?.isBuildComponent === true) return false;
-  if (isCraftingResource(uniqueName)) return true;
-  const category = entry?.category?.toLowerCase();
-  const type = entry?.type?.toLowerCase();
-  return (
+  // Necramech parts sit in DE's resource export but are tradable, priced parts.
+  if (isInfestedMechPart(uniqueName)) return false;
+  if (entry?.masterable === true) return false;
+  // String() because a downloaded feed can carry an array or number here.
+  const category = String(entry?.category || "").toLowerCase();
+  const type = String(entry?.type || "").toLowerCase();
+  const catalogResource =
     category === "resource" ||
-    ((category === "resources" || category === "misc") && type != null && RESOURCE_TYPES.has(type))
-  );
+    ((category === "resources" || category === "misc") && RESOURCE_TYPES.has(type));
+  // The name heuristic tags Gyromag, Repeller and Atmo Systems as build parts; a
+  // catalog resource classification outranks it.
+  if (entry?.isBuildComponent === true && !catalogResource) return false;
+  return catalogResource || isCraftingResource(uniqueName);
 }
 
 /** A part the reservation engine may hold back: a recipe product or something built. */

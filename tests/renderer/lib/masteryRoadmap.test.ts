@@ -770,6 +770,86 @@ describe("farmed resources in the roadmap", () => {
     });
   });
 
+  describe("Necramech engine", () => {
+    const engine = {
+      name: "Voidrig Engine",
+      uniqueName:
+        "/Lotus/Types/Gameplay/InfestedMicroplanet/Resources/Mechs/NecromechPartEngineItem",
+      resource: false,
+    };
+    const voidrig = (components: ComponentInfo[]) =>
+      item({ name: "Voidrig", platinum: 100, components });
+
+    it("prices an engine that is the only missing piece", () => {
+      expect(
+        estimateMasteryPurchaseCost(
+          null,
+          [{ name: "Blueprint", owned: true }, engine],
+          (component) => (component.name === "Voidrig Engine" ? 40 : null),
+        ),
+      ).toBe(40);
+    });
+
+    it("prices the engine alongside another missing part", () => {
+      expect(
+        estimateMasteryPurchaseCost(
+          null,
+          [{ name: "Capsule", owned: false }, engine],
+          (component) => (component.name === "Voidrig Engine" ? 40 : 25),
+        ),
+      ).toBe(65);
+    });
+
+    it("does not file a Voidrig missing only its engine as a resource farm", () => {
+      const roadmap = buildMasteryRoadmap([
+        voidrig([{ name: "Blueprint", uniqueName: "/Bp", owned: true }, engine]),
+      ]);
+
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("farmResources");
+      expect(roadmapResourcesShort({ access: "platinum", components: [engine] })).toEqual([]);
+    });
+  });
+
+  describe("resources in the Foundry", () => {
+    const alloy = (extra: Partial<ComponentInfo>): ComponentInfo => ({
+      name: "Fersteel Alloy",
+      uniqueName: "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem",
+      itemCount: 15,
+      ownedCount: 0,
+      resource: true,
+      building: true,
+      ...extra,
+    });
+    const kit = (component: ComponentInfo) => ({
+      access: "platinum" as const,
+      components: [component],
+    });
+
+    it("counts a whole batch against the need", () => {
+      expect(roadmapResourcesShort(kit(alloy({ buildingUnits: 20 })))).toEqual([]);
+      const roadmap = buildMasteryRoadmap([
+        item({
+          name: "Kullervo",
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            alloy({ buildingUnits: 20 }),
+          ],
+        }),
+      ]);
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("farmResources");
+    });
+
+    it("reports what a smaller batch leaves short", () => {
+      expect(
+        roadmapResourcesShort(kit(alloy({ buildingUnits: 10 }))).map(({ count }) => count),
+      ).toEqual([5]);
+    });
+
+    it("keeps one unit per build when no batch size is known", () => {
+      expect(roadmapResourcesShort(kit(alloy({}))).map(({ count }) => count)).toEqual([14]);
+    });
+  });
+
   describe("roadmapResourcesShort", () => {
     const parts = [{ name: "Blueprint", uniqueName: "/Bp", owned: true }, cellsShort];
 

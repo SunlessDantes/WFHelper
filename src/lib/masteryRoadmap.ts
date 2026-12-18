@@ -97,7 +97,12 @@ export function componentPartState(component: ComponentInfo): PartState {
 function missingMasteryComponents(components: ComponentInfo[]): MissingMasteryComponent[] {
   return components
     .map((component) => {
-      const foundry = component.building ? 1 : 0;
+      const foundry =
+        typeof component.buildingUnits === "number"
+          ? component.buildingUnits
+          : component.building
+            ? 1
+            : 0;
       const count = requiredComponentUnits(component) - ownedComponentUnits(component) - foundry;
       return { component, count: Math.max(0, count) };
     })

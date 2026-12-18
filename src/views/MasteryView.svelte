@@ -339,14 +339,31 @@
   ) as Array<[string, ProgressPair]>;
 
   type FoundryStatus = "in-progress" | "claimable";
-  function buildFoundryIndex(foundry: typeof $foundryData): {
+  function buildFoundryIndex(
+    foundry: typeof $foundryData,
+    db: typeof $itemDb,
+  ): {
     byUnique: SvelteMap<string, FoundryStatus>;
     byName: SvelteMap<string, FoundryStatus>;
+    unitsByUnique: SvelteMap<string, number>;
   } {
     const byUnique = new SvelteMap<string, FoundryStatus>();
     const byName = new SvelteMap<string, FoundryStatus>();
+    // One pending entry is one batch, and a resource batch yields several units.
+    const unitsByUnique = new SvelteMap<string, number>();
     const now = Date.now();
     for (const b of foundry.building) {
+      if (b.productUniqueName) {
+        const num =
+          db?.[b.productUniqueName]?.recipe?.num ??
+          (b.uniqueName ? db?.[b.uniqueName]?.recipe?.num : undefined) ??
+          1;
+        const units = Number.isFinite(num) && num > 0 ? num : 1;
+        unitsByUnique.set(
+          b.productUniqueName,
+          (unitsByUnique.get(b.productUniqueName) ?? 0) + units,
+        );
+      }
       const status: FoundryStatus =
         b.endDate && b.endDate.getTime() <= now ? "claimable" : "in-progress";
       if (b.productUniqueName && byUnique.get(b.productUniqueName) !== "claimable") {
@@ -355,7 +372,7 @@
       const nameKey = b.name.trim().toLowerCase();
       if (nameKey && byName.get(nameKey) !== "claimable") byName.set(nameKey, status);
     }
-    return { byUnique, byName };
+    return { byUnique, byName, unitsByUnique };
   }
 
   function foundryStatusFor(
@@ -383,7 +400,7 @@
     return buildable ? "buildable" : undefined;
   }
 
-  $: foundryIndex = buildFoundryIndex($foundryData);
+  $: foundryIndex = buildFoundryIndex($foundryData, $itemDb);
   $: subsumedFamilies = buildSubsumedFamilySet($inventoryData, $itemDb);
 
   $: archonShards = parseArchonShards($inventoryData);
@@ -423,24 +440,32 @@
         item.category === "Warframes" && isSubsumableFrame(item.name)
           ? isFrameSubsumed(item.name, subsumed)
           : undefined;
-      const components = (item.components || []).map((comp) => ({
-        ...comp,
+      const components = (item.components || []).map((comp) => {
         // Sets name a part ...Component while the foundry builds ...Blueprint.
-        building: comp.uniqueName
-          ? componentUniqueNameAliases(comp.uniqueName).some((un) => foundry.byUnique.has(un))
-          : false,
-        blueprintHeld: comp.uniqueName
-          ? buildPartState(
-              { uniqueName: comp.uniqueName, count: comp.itemCount || 1 },
-              ownership,
-              db,
-              item.uniqueName,
-            ) === "blueprint"
-          : false,
-        resource: comp.uniqueName
-          ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
-          : false,
-      }));
+        const keys = comp.uniqueName
+          ? componentUniqueNameAliases(comp.uniqueName).filter((un) => foundry.byUnique.has(un))
+          : [];
+        const buildingUnits = keys.reduce(
+          (sum, un) => sum + (foundry.unitsByUnique.get(un) ?? 1),
+          0,
+        );
+        return {
+          ...comp,
+          building: keys.length > 0,
+          ...(keys.length > 0 ? { buildingUnits } : {}),
+          blueprintHeld: comp.uniqueName
+            ? buildPartState(
+                { uniqueName: comp.uniqueName, count: comp.itemCount || 1 },
+                ownership,
+                db,
+                item.uniqueName,
+              ) === "blueprint"
+            : false,
+          resource: comp.uniqueName
+            ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
+            : false,
+        };
+      });
       const partsOwned =
         components.length > 0 ? masteryPartCounts(components.map(componentPartState)).built : null;
       const owned = item.currentlyOwned === true;
