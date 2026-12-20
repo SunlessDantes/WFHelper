@@ -87,4 +87,37 @@ describe("world-state source chain", () => {
 
     await expect(fetchAndParse()).rejects.toThrow(/every world-state source failed/);
   });
+
+  it("drops a malformed standing list from the community bounty fallback", async () => {
+    mockFetch.mockResolvedValue(response(200, { ActiveMissions: [] }));
+    const job = (standingStages: unknown) => ({
+      type: "Capture",
+      enemyLevels: [5, 15],
+      standingStages,
+    });
+    mockFetchJson.mockImplementation(async (url: string) => {
+      if (url.endsWith("/syndicateMissions")) {
+        return [
+          {
+            syndicate: "Ostrons",
+            syndicateKey: "Ostrons",
+            expiry: "2099-01-01T00:00:00.000Z",
+            jobs: [job([100, 100]), job(300), job({ 0: 300 }), job([100, "x", Number.NaN])],
+          },
+        ];
+      }
+      throw new Error("no cycles in this test");
+    });
+
+    const world = (await fetchAndParse()) as {
+      bounties: Array<{ jobs: Array<{ standingStages: unknown }> }>;
+    };
+
+    expect(world.bounties[0]!.jobs.map((j) => j.standingStages)).toEqual([
+      [100, 100],
+      [],
+      [],
+      [100],
+    ]);
+  });
 });

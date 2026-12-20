@@ -18,6 +18,7 @@ import {
   bountyBoardLabelKey,
   bountyStanding,
   findBountyAlert,
+  isRetiredBountyWatch,
   steelPathLevels,
   watchedBountyCount,
 } from "../../src/lib/world/bountyAlerts";
@@ -457,5 +458,47 @@ describe("bountyStanding", () => {
     expect(bountyStanding({ standingStages: [] })).toBe(0);
     expect(bountyStanding({})).toBe(0);
     expect(bountyStanding({ standingStages: [Number.NaN, -5] })).toBe(0);
+  });
+
+  it("is 0 when a feed sends a scalar or an object instead of a list", () => {
+    expect(bountyStanding({ standingStages: 4000 })).toBe(0);
+    expect(bountyStanding({ standingStages: "4000" })).toBe(0);
+    expect(bountyStanding({ standingStages: { 0: 4000, length: 1 } })).toBe(0);
+    expect(bountyStanding({ standingStages: ["100", 200] })).toBe(200);
+  });
+});
+
+describe("isRetiredBountyWatch", () => {
+  const watch = (syndicateKey: string, jobKey: string) => ({ syndicateKey, jobKey });
+
+  it("retires Fornax watches on the challenges 45.0.5 removed", () => {
+    expect(isRetiredBountyWatch(watch("TauFornaxDocks", "challenge:TauKillEximus"))).toBe(true);
+    expect(
+      isRetiredBountyWatch(watch("TauFornaxJunkyard", "challenge:TauKillBlackRainEnemies")),
+    ).toBe(true);
+    expect(isRetiredBountyWatch(watch("Fornax Casino", "challenge:TauKillEximus"))).toBe(true);
+  });
+
+  it("keeps Fornax watches on challenges a manifest still rolls", () => {
+    expect(
+      isRetiredBountyWatch(watch("TauFornaxCasino", "challenge:TauCasinoUseSlotMachine")),
+    ).toBe(false);
+    expect(isRetiredBountyWatch(watch("TauFornaxJunkyard", "challenge:TauCascadeBelowHalf"))).toBe(
+      false,
+    );
+    expect(isRetiredBountyWatch(watch("TauFornaxDocks", "challenge:TauFastComplete"))).toBe(false);
+  });
+
+  it("only judges a challenge on the hub whose manifest is its own", () => {
+    // Cascade runs on the Junkyard and Casino boards, not at the Docks.
+    expect(isRetiredBountyWatch(watch("TauFornaxDocks", "challenge:TauCascadeBelowHalf"))).toBe(
+      true,
+    );
+  });
+
+  it("never retires other boards or free-roam job watches", () => {
+    expect(isRetiredBountyWatch(watch("HexSyndicate", "challenge:VaniaSafeCracker"))).toBe(false);
+    expect(isRetiredBountyWatch(watch("ZarimanSyndicate", "challenge:TauKillEximus"))).toBe(false);
+    expect(isRetiredBountyWatch(watch("TauFornaxDocks", "job:/Lotus/Types/Jobs/Gone"))).toBe(false);
   });
 });

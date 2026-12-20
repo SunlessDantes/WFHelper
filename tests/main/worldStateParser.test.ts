@@ -1007,3 +1007,42 @@ describe("worldStateParser Fornax bounties", () => {
     }
   });
 });
+
+describe("worldStateParser bounty standing from a feed", () => {
+  const standingOf = (xpAmounts: unknown) => {
+    const parsed = parser.parseRaw({
+      SyndicateMissions: [
+        {
+          Tag: "CetusSyndicate",
+          Expiry: dateLong(Date.now() + 3_600_000),
+          Jobs: [
+            {
+              jobType: "/Lotus/Types/Gameplay/Eidolon/Jobs/CaptureBountyCapOne",
+              minEnemyLevel: 5,
+              maxEnemyLevel: 15,
+              xpAmounts,
+            },
+          ],
+        },
+      ],
+    } as unknown as Parameters<typeof parser.parseRaw>[0]) as unknown as {
+      bounties: Array<{ jobs: Array<{ standingStages: unknown }> }>;
+    };
+    return parsed.bounties[0]!.jobs[0]!.standingStages;
+  };
+
+  it("keeps a list of amounts", () => {
+    expect(standingOf([100, 100, 150])).toEqual([100, 100, 150]);
+  });
+
+  it("drops a scalar, an object or a missing field to an empty list", () => {
+    expect(standingOf(350)).toEqual([]);
+    expect(standingOf("350")).toEqual([]);
+    expect(standingOf({ 0: 350, length: 1 })).toEqual([]);
+    expect(standingOf(undefined)).toEqual([]);
+  });
+
+  it("keeps only finite numbers inside the list", () => {
+    expect(standingOf([100, "x", null, Number.NaN, 150])).toEqual([100, 150]);
+  });
+});

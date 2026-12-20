@@ -2848,6 +2848,8 @@
   "settings.bountyAlertsDesc": "관심 의뢰가 로테이션에 나오면 데스크톱 알림을 받습니다. 월드 > 의뢰에서 의뢰 옆의 종으로 추가하세요.",
   "settings.bountyNoRules": "관심 의뢰가 아직 없습니다.",
   "settings.bountyRemoveAlert": "이 의뢰 관심 해제",
+  "settings.bountyAlertRetired": "게임에서 삭제됨",
+  "settings.bountyAlertRetiredTip": "업데이트 45.0.5에서 이 도전 과제가 Fornax 게시판에서 삭제되어 이 관심 설정은 알림을 보내지 않습니다. × 버튼으로 해제하세요.",
   "settings.bountyAlertsMuted": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림이 표시되지 않습니다.",
   "settings.bountyAlertsWebhookOnly": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림은 웹훅으로만 전송됩니다.",
   "world.bountyAlertSaveFailed": "의뢰 알림을 저장하지 못했습니다. 다시 시도하세요.",

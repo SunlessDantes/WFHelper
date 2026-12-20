@@ -706,7 +706,7 @@ async function fetchWarframestatExtras(): Promise<{
           enemyLevels: Array.isArray(j.enemyLevels)
             ? [j.enemyLevels[0] || 0, j.enemyLevels[1] || 0]
             : [0, 0],
-          standingStages: j.standingStages || [],
+          standingStages: standingList(j.standingStages),
           minMR: j.minMR || 0,
         })),
       }));
@@ -1085,6 +1085,14 @@ function asList<T>(value: T[] | undefined): T[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** Standing amounts from a feed: only the numbers of a real array, so a scalar
+ * or an object in the field cannot reach the renderer. */
+function standingList(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+    : [];
+}
+
 /** DE ships these singly or as an array: take the live entry, else the first. */
 function activeEntry<T extends { Expiry?: WorldStateDate }>(
   value: T | T[] | undefined,
@@ -1414,7 +1422,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
             type,
             jobType: j.jobType,
             enemyLevels: [j.minEnemyLevel || 0, j.maxEnemyLevel || 0],
-            standingStages: j.xpAmounts || [],
+            standingStages: standingList(j.xpAmounts),
             minMR: j.masteryReq || 0,
           };
         }),
