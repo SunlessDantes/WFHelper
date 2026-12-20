@@ -3143,6 +3143,7 @@
   "world.bountyAlertSaveFailed": "Could not save the bounty alert. Try again.",
   "world.bountyPredicted": "Predicted",
   "world.bountyPredictedTip": "Calculated by the app from the world state seed. This rotation has not been confirmed in game.",
+  "world.bountySteelPathTip": "Enemy level on the Steel Path",
   "world.fornaxDocks": "Fornax Docks",
   "world.fornaxJunkyard": "Fornax Junkyard",
   "world.fornaxCasino": "Fornax Casino",

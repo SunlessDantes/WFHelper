@@ -99,6 +99,10 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await openHex();
     await expect(rows.filter({ hasText: "Crack 3 safes" })).toHaveCount(1);
     const safeRow = rows.filter({ hasText: "Crack 3 safes" });
+    // Each row shows its standing and its Steel Path levels next to the normal ones.
+    await expect(safeRow.locator("[data-bounty-standing]")).toHaveText("5,000 standing");
+    await expect(safeRow.locator("[data-bounty-levels]")).toHaveText("105-110");
+    await expect(safeRow.locator("[data-bounty-sp-levels]")).toContainText("205-210");
     const bell = safeRow.locator("[data-bounty-bell]");
     await expect(bell).toHaveAttribute("aria-pressed", "false");
     await bell.click();
@@ -195,9 +199,9 @@ function buildFornaxWorld(now: number): WorldState {
     node,
     challenge: `/Lotus/Types/Challenges/Tau/${challenge}`,
     challengeDesc,
-    enemyLevels: [55 + tierIndex * 10, 60 + tierIndex * 10] as [number, number],
+    enemyLevels: [70 + tierIndex * 10, 75 + tierIndex * 10] as [number, number],
     tierIndex,
-    standingStages: [],
+    standingStages: [1000 * (tierIndex + 1)],
   });
   return {
     bounties: [

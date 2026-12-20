@@ -16,7 +16,9 @@ import {
 import {
   bountyAlertChangeFor,
   bountyBoardLabelKey,
+  bountyStanding,
   findBountyAlert,
+  steelPathLevels,
   watchedBountyCount,
 } from "../../src/lib/world/bountyAlerts";
 
@@ -426,5 +428,34 @@ describe("Fornax bounty alerts", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]!.predicted).toBeUndefined();
     expect(formatBountyAlertBody(hits[0]!)).toBe("Fornax Docks: Spy 75-80 - Kill Eximus");
+  });
+});
+
+// Discord request, 2026-12-19: show the Steel Path levels and the standing on
+// each bounty row, not only the normal levels.
+describe("steelPathLevels", () => {
+  it("adds 100 levels on boards with a Steel Path version, by tag or display name", () => {
+    expect(steelPathLevels("TauFornaxCasino", [70, 75])).toEqual([170, 175]);
+    expect(steelPathLevels("ZarimanSyndicate", [50, 55])).toEqual([150, 155]);
+    expect(steelPathLevels("The Holdfasts", [110, 115])).toEqual([210, 215]);
+    expect(steelPathLevels("CetusSyndicate", [5, 15])).toEqual([105, 115]);
+  });
+
+  it("gives nothing for other boards or a job with no levels", () => {
+    expect(steelPathLevels("SomeEventSyndicate", [30, 40])).toBeNull();
+    expect(steelPathLevels("HexSyndicate", [0, 0])).toBeNull();
+  });
+});
+
+describe("bountyStanding", () => {
+  it("adds up every stage", () => {
+    expect(bountyStanding({ standingStages: [100, 100, 150] })).toBe(350);
+    expect(bountyStanding({ standingStages: [4000] })).toBe(4000);
+  });
+
+  it("is 0 when the job carries no standing", () => {
+    expect(bountyStanding({ standingStages: [] })).toBe(0);
+    expect(bountyStanding({})).toBe(0);
+    expect(bountyStanding({ standingStages: [Number.NaN, -5] })).toBe(0);
   });
 });

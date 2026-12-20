@@ -2973,6 +2973,7 @@
   "world.bountyAlertSaveFailed": "No se pudo guardar la alerta del contrato. Inténtalo de nuevo.",
   "world.bountyPredicted": "Previsto",
   "world.bountyPredictedTip": "La app lo calcula a partir de la semilla del estado del mundo. Esta rotación no se ha confirmado en el juego.",
+  "world.bountySteelPathTip": "Nivel de enemigos en el Camino de Acero",
   "world.fornaxDocks": "Fornax: muelles",
   "world.fornaxJunkyard": "Fornax: desguace",
   "world.fornaxCasino": "Fornax: casino",

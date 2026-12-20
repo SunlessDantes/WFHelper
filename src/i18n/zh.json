@@ -3122,6 +3122,7 @@
   "world.bountyAlertSaveFailed": "无法保存赏金提醒，请重试。",
   "world.bountyPredicted": "预测",
   "world.bountyPredictedTip": "由应用根据世界状态种子计算得出。此轮换尚未在游戏中确认。",
+  "world.bountySteelPathTip": "钢铁之路敌人等级",
   "world.fornaxDocks": "Fornax 码头",
   "world.fornaxJunkyard": "Fornax 废料场",
   "world.fornaxCasino": "Fornax 赌场",

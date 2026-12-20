@@ -3123,6 +3123,7 @@
   "world.bountyAlertSaveFailed": "Der Auftrags-Alarm konnte nicht gespeichert werden. Versuche es erneut.",
   "world.bountyPredicted": "Vorhergesagt",
   "world.bountyPredictedTip": "Von der App aus dem Weltstatus-Seed berechnet. Diese Rotation wurde im Spiel nicht bestätigt.",
+  "world.bountySteelPathTip": "Gegnerstufe auf dem Stählernen Pfad",
   "world.fornaxDocks": "Fornax: Docks",
   "world.fornaxJunkyard": "Fornax: Schrottplatz",
   "world.fornaxCasino": "Fornax: Kasino",
