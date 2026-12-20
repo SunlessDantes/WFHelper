@@ -1012,13 +1012,13 @@
                                 data-bounty-row
                               >
                                 <button
-                                  class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer"
+                                  class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer"
                                   aria-expanded={!!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
                                   on:click={() =>
                                     toggleSection(`bounty-${group.syndicateKey}-${ji}`)}
                                 >
                                   <span
-                                    class="min-w-24 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
+                                    class="min-w-0 flex-[1_1_10rem] overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
                                   >
                                     {jobLabel}
                                     {#if job.challengeDesc}
@@ -1028,7 +1028,7 @@
                                     {/if}
                                   </span>
                                   <span
-                                    class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5"
+                                    class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5"
                                     data-bounty-stats
                                   >
                                     {#if jobStanding > 0}
@@ -1058,10 +1058,10 @@
                                         ></span
                                       >
                                     {/if}
+                                    <WorldToggleIcon
+                                      collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
+                                    />
                                   </span>
-                                  <WorldToggleIcon
-                                    collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
-                                  />
                                 </button>
                                 <BountyAlertBell
                                   {group}

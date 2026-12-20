@@ -289,7 +289,7 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     const eximus = rows.filter({ hasText: "Kill Eximus" });
     await expect(eximus).toContainText("Void Cascade");
     await expect(eximus).not.toContainText("TauNode");
-    await expect(eximus).toContainText("75-80");
+    await expect(eximus).toContainText("90-95");
     const bell = eximus.locator("[data-bounty-bell]");
     await bell.click();
     await expect(bell).toHaveAttribute("aria-pressed", "true");
