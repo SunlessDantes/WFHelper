@@ -3,6 +3,7 @@ import { withScope } from "./logger";
 import { storeItemPath } from "../config/shared/itemPath";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { fetchWithTimeout } from "../config/shared/fetchWithTimeout";
+import { toFiniteNonNegativeInt } from "../config/shared/numeric";
 import { MISSION_TYPE_LABELS, nodeMissionLabel } from "../config/shared/missionTypes";
 import type {
   AlertRaw,
@@ -1096,7 +1097,7 @@ function standingList(value: unknown): number[] {
 
 /** One enemy level from a feed as a number; anything unusable becomes 0. */
 function levelOf(value: unknown): number {
-  return Number(value) || 0;
+  return toFiniteNonNegativeInt(value) ?? 0;
 }
 
 /** DE ships these singly or as an array: take the live entry, else the first. */

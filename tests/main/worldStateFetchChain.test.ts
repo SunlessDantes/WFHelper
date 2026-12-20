@@ -108,6 +108,8 @@ describe("world-state source chain", () => {
               job({ 0: 300 }),
               job([100, "x", Number.NaN]),
               job([100, 100], ["5", "15"]),
+              job([100, 100], [{ toString: null }, [3]]),
+              job([100, 100], [true, Number.POSITIVE_INFINITY]),
             ],
           },
         ];
@@ -125,7 +127,11 @@ describe("world-state source chain", () => {
       [],
       [100, 0, 0],
       [100, 100],
+      [100, 100],
+      [100, 100],
     ]);
     expect(world.bounties[0]!.jobs[4]!.enemyLevels).toEqual([5, 15]);
+    expect(world.bounties[0]!.jobs[5]!.enemyLevels).toEqual([0, 0]);
+    expect(world.bounties[0]!.jobs[6]!.enemyLevels).toEqual([0, 0]);
   });
 });
