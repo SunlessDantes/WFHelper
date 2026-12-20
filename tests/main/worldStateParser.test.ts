@@ -1042,7 +1042,34 @@ describe("worldStateParser bounty standing from a feed", () => {
     expect(standingOf(undefined)).toEqual([]);
   });
 
-  it("keeps only finite numbers inside the list", () => {
-    expect(standingOf([100, "x", null, Number.NaN, 150])).toEqual([100, 150]);
+  it("keeps every position inside the list, with a bad amount as 0", () => {
+    expect(standingOf([100, "x", null, Number.NaN, 150])).toEqual([100, 0, 0, 0, 150]);
+  });
+
+  it("keeps the stage count of a 3-stage job with a bad middle amount", () => {
+    const stages = standingOf([100, "x", 150]) as number[];
+    expect(stages).toHaveLength(3);
+    expect(stages).toEqual([100, 0, 150]);
+  });
+
+  it("turns string enemy levels into numbers", () => {
+    const parsed = parser.parseRaw({
+      SyndicateMissions: [
+        {
+          Tag: "CetusSyndicate",
+          Expiry: dateLong(Date.now() + 3_600_000),
+          Jobs: [
+            {
+              jobType: "/Lotus/Types/Gameplay/Eidolon/Jobs/CaptureBountyCapOne",
+              minEnemyLevel: "5",
+              maxEnemyLevel: "15",
+            },
+          ],
+        },
+      ],
+    } as unknown as Parameters<typeof parser.parseRaw>[0]) as unknown as {
+      bounties: Array<{ jobs: Array<{ enemyLevels: unknown }> }>;
+    };
+    expect(parsed.bounties[0]!.jobs[0]!.enemyLevels).toEqual([5, 15]);
   });
 });

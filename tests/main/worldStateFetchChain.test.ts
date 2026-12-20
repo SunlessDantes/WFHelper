@@ -90,9 +90,9 @@ describe("world-state source chain", () => {
 
   it("drops a malformed standing list from the community bounty fallback", async () => {
     mockFetch.mockResolvedValue(response(200, { ActiveMissions: [] }));
-    const job = (standingStages: unknown) => ({
+    const job = (standingStages: unknown, enemyLevels: unknown = [5, 15]) => ({
       type: "Capture",
-      enemyLevels: [5, 15],
+      enemyLevels,
       standingStages,
     });
     mockFetchJson.mockImplementation(async (url: string) => {
@@ -102,7 +102,13 @@ describe("world-state source chain", () => {
             syndicate: "Ostrons",
             syndicateKey: "Ostrons",
             expiry: "2099-01-01T00:00:00.000Z",
-            jobs: [job([100, 100]), job(300), job({ 0: 300 }), job([100, "x", Number.NaN])],
+            jobs: [
+              job([100, 100]),
+              job(300),
+              job({ 0: 300 }),
+              job([100, "x", Number.NaN]),
+              job([100, 100], ["5", "15"]),
+            ],
           },
         ];
       }
@@ -110,14 +116,16 @@ describe("world-state source chain", () => {
     });
 
     const world = (await fetchAndParse()) as {
-      bounties: Array<{ jobs: Array<{ standingStages: unknown }> }>;
+      bounties: Array<{ jobs: Array<{ standingStages: unknown; enemyLevels: unknown }> }>;
     };
 
     expect(world.bounties[0]!.jobs.map((j) => j.standingStages)).toEqual([
       [100, 100],
       [],
       [],
-      [100],
+      [100, 0, 0],
+      [100, 100],
     ]);
+    expect(world.bounties[0]!.jobs[4]!.enemyLevels).toEqual([5, 15]);
   });
 });

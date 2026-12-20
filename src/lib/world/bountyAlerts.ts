@@ -110,7 +110,8 @@ export function steelPathLevels(
   levels: readonly [number, number],
 ): [number, number] | null {
   if (!STEEL_PATH_BOARDS.has(canonicalSyndicateKey(syndicateKey))) return null;
-  if (!(levels[0] > 0) || !(levels[1] > 0)) return null;
+  const real = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+  if (!real(levels[0]) || !real(levels[1])) return null;
   return [levels[0] + STEEL_PATH_LEVEL_BONUS, levels[1] + STEEL_PATH_LEVEL_BONUS];
 }
 

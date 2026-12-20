@@ -446,6 +446,12 @@ describe("steelPathLevels", () => {
     expect(steelPathLevels("SomeEventSyndicate", [30, 40])).toBeNull();
     expect(steelPathLevels("HexSyndicate", [0, 0])).toBeNull();
   });
+
+  it("rejects string endpoints instead of concatenating them", () => {
+    const levels = ["5", "15"] as unknown as [number, number];
+    expect(steelPathLevels("CetusSyndicate", levels)).toBeNull();
+    expect(steelPathLevels("CetusSyndicate", [5, "15"] as unknown as [number, number])).toBeNull();
+  });
 });
 
 describe("bountyStanding", () => {
