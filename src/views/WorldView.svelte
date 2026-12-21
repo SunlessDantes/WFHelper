@@ -1040,9 +1040,9 @@
                                         class="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs tabular-nums text-text-secondary"
                                         title={standingLabel}
                                         data-bounty-standing
-                                        ><StandingIcon /><span
-                                          aria-hidden="true"
-                                          data-bounty-standing-amount
+                                        ><StandingIcon
+                                          class="h-[1.35em] w-[1.35em] shrink-0 text-text-primary"
+                                        /><span aria-hidden="true" data-bounty-standing-amount
                                           >{formatNumber(jobStanding, $locale)}</span
                                         ><span class="sr-only">{standingLabel}</span></span
                                       >
