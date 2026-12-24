@@ -847,7 +847,7 @@
         <p
           class="m-0 rounded border border-border bg-bg-raised px-2.5 py-2 font-mono text-xs text-text-primary"
         >
-          Expected = (normalKills × 57.24 + dhurnamKills × 29.58) × dropChance × lootMultiplier + 55
+          E = dropChance × (R × 57.24 × 2.73 + D × 29.58 × 2.73 + Z × 57.24 × zuraMult) + rewardEV
         </p>
         <ul class="m-0 flex flex-col gap-1.5 pl-4 text-xs leading-relaxed text-text-secondary">
           <li>{$t("arenaEndo.expectedEndoInfoKills")}</li>

@@ -67,6 +67,9 @@ const tracker = createRunTracker<ArenaEndoParsedRun, ArenaEndoRunEndReason, Aren
       outcome: parsed.outcome,
       mode,
       boosterDetectedLocal: parsed.boosterDetectedLocal,
+      ...(parsed.missionRewardCredits !== undefined
+        ? { missionRewardCredits: parsed.missionRewardCredits }
+        : {}),
       firstEndoIconSec: parsed.firstEndoIconSec,
       players: parsed.players,
       ...(parsed.loadoutAudit ? { loadoutAudit: parsed.loadoutAudit } : {}),

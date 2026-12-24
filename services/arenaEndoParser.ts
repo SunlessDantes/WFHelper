@@ -24,6 +24,8 @@ const ABORT_MARKER = "TopMenu.lua: Abort: host/no session";
 const EOM_INIT_MARKER = "EndOfMatch.lua: Initialize";
 const EOM_SUCCESS_MARKER = "EndOfMatch.lua: Mission Succeeded";
 const EOM_HUD_VIS_0_MARKER = "EndOfMatch.lua: DBG: HudVis 0";
+const MISSION_REWARD_CREDITS_RE =
+  /EndOfMatch\.lua:\s*NotifyTagMultiple\(MISSION_REWARD_CREDITS\):\s*([\d,]+)/;
 const BOOSTER_MARKER =
   "Notifications.lua: Notifications: Found unknown booster type: /Lotus/Types/Boosters/ModDropChanceBooster";
 const ENDO_ICON_MARKER =
@@ -75,6 +77,7 @@ export interface ArenaEndoParsedRun {
   outcome: ArenaEndoOutcome;
   mode: ArenaEndoMode;
   boosterDetectedLocal: boolean;
+  missionRewardCredits?: number;
   firstEndoIconSec: number | null;
   players: string[];
   loadoutAudit?: ArenaEndoLoadoutAudit;
@@ -120,6 +123,7 @@ interface RunState {
   eomSuccessSec: number | null;
   missionSucceeded: boolean;
   boosterDetectedLocal: boolean;
+  missionRewardCredits: number | null;
   firstEndoIconSec: number | null;
   lastActivitySec: number;
   eventCount: number;
@@ -417,6 +421,7 @@ export function createArenaEndoParser(): ArenaEndoParser {
       eomSuccessSec: null,
       missionSucceeded: false,
       boosterDetectedLocal: false,
+      missionRewardCredits: null,
       firstEndoIconSec: null,
       lastActivitySec: ts,
       eventCount: 1,
@@ -549,6 +554,17 @@ export function createArenaEndoParser(): ArenaEndoParser {
       return null;
     }
 
+    if (line.includes("MISSION_REWARD_CREDITS")) {
+      const m = line.match(MISSION_REWARD_CREDITS_RE);
+      if (m) {
+        const credits = Number.parseInt(m[1].replace(/,/g, ""), 10);
+        if (Number.isFinite(credits) && credits > 0) {
+          r.missionRewardCredits = credits;
+        }
+      }
+      return null;
+    }
+
     if (r.firstEndoIconSec === null && line.includes(ENDO_ICON_MARKER)) {
       const origin = r.stateStartedSec ?? r.connectedSec ?? r.setLevelSec;
       r.firstEndoIconSec = Math.max(0, ts - origin);
@@ -677,6 +693,7 @@ export function createArenaEndoParser(): ArenaEndoParser {
       outcome,
       mode,
       boosterDetectedLocal: r.boosterDetectedLocal,
+      ...(r.missionRewardCredits !== null ? { missionRewardCredits: r.missionRewardCredits } : {}),
       firstEndoIconSec: r.firstEndoIconSec,
       players: r.players,
       ...(loadoutAudit ? { loadoutAudit } : {}),

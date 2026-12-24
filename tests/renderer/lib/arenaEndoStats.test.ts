@@ -7,6 +7,7 @@ import {
   arenaEndoFilterRuns,
   arenaEndoStratTag,
   arenaEndoSummaryStats,
+  detectCreditCacheDrop,
   estimateHostExpectedEndo,
 } from "../../../src/lib/arenaEndoStats.js";
 
@@ -154,7 +155,20 @@ describe("arenaEndoStats", () => {
     });
   });
 
-  it("estimates expected endo for completed host runs using actual spawns, Dhurnam, and EoM reward EV", () => {
+  it("detects 5,000 Credits Cache drop from SP Vodyanoi MISSION_REWARD_CREDITS", () => {
+    expect(detectCreditCacheDrop(9400)).toBe(false);
+    expect(detectCreditCacheDrop(11750)).toBe(false);
+    expect(detectCreditCacheDrop(18800)).toBe(false);
+    expect(detectCreditCacheDrop(23500)).toBe(false);
+    expect(detectCreditCacheDrop(14400)).toBe(true);
+    expect(detectCreditCacheDrop(18000)).toBe(true);
+    expect(detectCreditCacheDrop(28800)).toBe(true);
+    expect(detectCreditCacheDrop(36000)).toBe(true);
+    expect(detectCreditCacheDrop(undefined)).toBeNull();
+    expect(detectCreditCacheDrop(0)).toBeNull();
+  });
+
+  it("estimates expected endo using R/D/Z formula, Reave, and conditional mission reward EV", () => {
     expect(estimateHostExpectedEndo(makeRun("client", { role: "CLIENT" }))).toBeNull();
     expect(estimateHostExpectedEndo(makeRun("aborted", { outcome: "ABORTED" }))).toBeNull();
 
@@ -169,143 +183,176 @@ describe("arenaEndoStats", () => {
       disrupted: false,
     });
 
-    const fullAudit = {
+    const noReaveSkana = {
       ...makeRun("audit").loadoutAudit!,
-      despoilCount: 2,
+      despoilCount: 1,
       pilferingDome: true,
+      hasReave: false,
+      khoraHasRipkas: false,
+      hasPrismaSkana: true,
+    };
+    const noReaveRipkas = {
+      ...noReaveSkana,
+      khoraHasRipkas: true,
+      hasPrismaSkana: false,
+    };
+    const withReave = {
+      ...noReaveRipkas,
       hasReave: true,
     };
 
-    // 25 normal kills (20+5), full meta, booster: 25 * 57.236 * 0.8 * 2.649 + 55 = 3087.35 -> 3087
+    // 25 normal kills (20+5), no credits logged -> EV = 55: 0.8 * (25 * 57.236 * 2.73) + 55 = 3180.09 -> 3180
     const nonRein25 = makeRun("25", {
       mode: "NON_REIN",
       boosterDetectedLocal: true,
-      spawns: { ...makeRun("25").spawns!, totalChamps: 25, waves: [] },
-      loadoutAudit: fullAudit,
+      spawns: { ...makeRun("25").spawns!, totalChamps: 25, zuraCount: 0, waves: [] },
+      loadoutAudit: noReaveSkana,
     });
     expect(estimateHostExpectedEndo(nonRein25)).toEqual({
-      expected: 3087,
-      low: Math.round(3087 * 0.85),
-      high: Math.round(3087 * 1.15),
+      expected: 3180,
+      low: Math.round(3180 * 0.85),
+      high: Math.round(3180 * 1.15),
       effectiveKills: 25,
       dhurnamKills: 0,
+      zuraKills: 0,
+      missionRewardEndo: 55,
+      creditCacheDropped: null,
       deltaPct: null,
     });
 
-    // 29 normal kills (24+5), full meta, booster: 29 * 57.236 * 0.8 * 2.649 + 55 = 3572.53 -> 3573
+    // 29 normal kills (24+5), cache dropped (14,400) -> EV = 0: 0.8 * (29 * 57.236 * 2.73) = 3625.10 -> 3625
     const nonRein29 = makeRun("29", {
       mode: "NON_REIN",
       boosterDetectedLocal: true,
-      spawns: { ...makeRun("29").spawns!, totalChamps: 29, waves: [] },
-      loadoutAudit: fullAudit,
+      missionRewardCredits: 14400,
+      spawns: { ...makeRun("29").spawns!, totalChamps: 29, zuraCount: 0, waves: [] },
+      loadoutAudit: noReaveSkana,
     });
-    expect(estimateHostExpectedEndo(nonRein29)?.expected).toBe(3573);
+    expect(estimateHostExpectedEndo(nonRein29)).toMatchObject({
+      expected: 3625,
+      missionRewardEndo: 0,
+      creditCacheDropped: true,
+    });
 
-    // 32 normal kills (24+8 REIN), full meta, booster: 32 * 57.236 * 0.8 * 2.649 + 55 = 3936.41 -> 3936
+    // 32 normal kills (24+8 REIN), no cache (9,400) -> EV = 224.49: 4000.11 + 224.49 = 4224.60 -> 4225
     const rein32 = makeRun("32", {
       mode: "REIN",
       boosterDetectedLocal: true,
-      spawns: { ...makeRun("32").spawns!, totalChamps: 32, waves: [] },
-      loadoutAudit: fullAudit,
-      ocr: { endoTotal: 4330 },
+      missionRewardCredits: 9400,
+      spawns: { ...makeRun("32").spawns!, totalChamps: 32, zuraCount: 0, waves: [] },
+      loadoutAudit: noReaveSkana,
+      ocr: { endoTotal: 4648 },
     });
     expect(estimateHostExpectedEndo(rein32)).toEqual({
-      expected: 3936,
-      low: Math.round(3936 * 0.85),
-      high: Math.round(3936 * 1.15),
+      expected: 4225,
+      low: Math.round(4225 * 0.85),
+      high: Math.round(4225 * 1.15),
       effectiveKills: 32,
       dhurnamKills: 0,
+      zuraKills: 0,
+      missionRewardEndo: 224.49,
+      creditCacheDropped: false,
       deltaPct: 10,
     });
 
-    // 25 kills with 5 Dhurnam: (20 * 45.7888 + 5 * 23.6632) * 2.649 + 55 = 2794.31 -> 2794
-    const dhurnam25 = makeRun("dhurnam-25", {
-      mode: "NON_REIN",
-      boosterDetectedLocal: true,
-      spawns: {
-        ...makeRun("dhurnam-25").spawns!,
-        totalChamps: 25,
-        waves: [
-          makeWave(1, ["Dhurnam", "Zura", "Nok", "Gorth", "Reth"]),
-          makeWave(2, ["Dhurnam", "Dhurnam", "Dhurnam", "Dhurnam", "Garesh"]),
-        ],
-      },
-      loadoutAudit: fullAudit,
-    });
-    expect(estimateHostExpectedEndo(dhurnam25)).toMatchObject({
-      expected: 2794,
+    // 25 kills with D=5, Z=3, R=17, cache dropped (28,800) -> no Reave (Skana === Ripkas): 2749; with Reave: 2823
+    const dzSpawns = {
+      ...makeRun("dz").spawns!,
+      totalChamps: 25,
+      zuraCount: 3,
+      waves: [
+        makeWave(1, ["Dhurnam", "Zura", "Nok", "Gorth", "Reth"]),
+        makeWave(2, ["Dhurnam", "Dhurnam", "Dhurnam", "Dhurnam", "Zura", "Zura"]),
+      ],
+    };
+    const dzSkana = estimateHostExpectedEndo(
+      makeRun("dz-skana", {
+        mode: "NON_REIN",
+        boosterDetectedLocal: true,
+        missionRewardCredits: 28800,
+        spawns: dzSpawns,
+        loadoutAudit: noReaveSkana,
+      }),
+    );
+    const dzRipkas = estimateHostExpectedEndo(
+      makeRun("dz-ripkas", {
+        mode: "NON_REIN",
+        boosterDetectedLocal: true,
+        missionRewardCredits: 28800,
+        spawns: dzSpawns,
+        loadoutAudit: noReaveRipkas,
+      }),
+    );
+    const dzReave = estimateHostExpectedEndo(
+      makeRun("dz-reave", {
+        mode: "NON_REIN",
+        boosterDetectedLocal: true,
+        missionRewardCredits: 28800,
+        spawns: dzSpawns,
+        loadoutAudit: withReave,
+      }),
+    );
+    expect(dzSkana).toMatchObject({
+      expected: 2749,
       effectiveKills: 25,
       dhurnamKills: 5,
+      zuraKills: 3,
+      missionRewardEndo: 0,
+      creditCacheDropped: true,
+    });
+    expect(dzRipkas?.expected).toBe(2749);
+    expect(dzReave).toMatchObject({
+      expected: 2823,
+      effectiveKills: 25,
+      dhurnamKills: 5,
+      zuraKills: 3,
     });
 
-    // 32 REIN kills with 4 Dhurnam: (28 * 45.7888 + 4 * 23.6632) * 2.649 + 55 = 3701.98 -> 3702
-    const dhurnam32 = makeRun("dhurnam-32", {
-      mode: "REIN",
-      boosterDetectedLocal: true,
-      spawns: {
-        ...makeRun("dhurnam-32").spawns!,
-        totalChamps: 32,
-        waves: [makeWave(1, ["Dhurnam", "Dhurnam", "Dhurnam", "Dhurnam", "Zura", "Nok", "Gorth", "Reth"])],
-      },
-      loadoutAudit: fullAudit,
-    });
-    expect(estimateHostExpectedEndo(dhurnam32)).toMatchObject({
-      expected: 3702,
+    // 32 REIN kills with D=4, Z=2, R=26, no Reave, no cache (18,800): 3709.05 + 224.49 = 3933.54 -> 3934
+    const reinDz = estimateHostExpectedEndo(
+      makeRun("rein-dz", {
+        mode: "REIN",
+        boosterDetectedLocal: true,
+        missionRewardCredits: 18800,
+        spawns: {
+          ...makeRun("rein-dz").spawns!,
+          totalChamps: 32,
+          zuraCount: 2,
+          waves: [
+            makeWave(1, ["Dhurnam", "Dhurnam", "Dhurnam", "Dhurnam", "Zura", "Zura", "Nok", "Reth"]),
+          ],
+        },
+        loadoutAudit: noReaveSkana,
+      }),
+    );
+    expect(reinDz).toMatchObject({
+      expected: 3934,
       effectiveKills: 32,
       dhurnamKills: 4,
+      zuraKills: 2,
+      missionRewardEndo: 224.49,
+      creditCacheDropped: false,
     });
 
-    // Add-bugged 22 kills, no booster, 1.25 parts: 22 * 57.236 * 0.4 * 2.325 + 55 = 1226.05 -> 1226
+    // Add-bugged 22 normal kills, no booster (0.4), no credits logged (EV=55): 1375.04 + 55 = 1430
     const base = makeRun("base", {
       boosterDetectedLocal: false,
       spawns: {
         ...makeRun("base").spawns!,
         totalChamps: 22,
+        zuraCount: 0,
         minBuggedKills: 3,
+        waves: [],
       },
-      loadoutAudit: {
-        ...makeRun("base").loadoutAudit!,
-        despoilCount: 1,
-        pilferingDome: true,
-        hasReave: false,
-        hasAkariusRipkas: false,
-      },
+      loadoutAudit: noReaveSkana,
     });
-    expect(estimateHostExpectedEndo(base)).toEqual({
-      expected: 1226,
-      low: Math.round(1226 * 0.85),
-      high: Math.round(1226 * 1.15),
+    expect(estimateHostExpectedEndo(base)).toMatchObject({
+      expected: 1430,
       effectiveKills: 22,
       dhurnamKills: 0,
-      deltaPct: null,
+      zuraKills: 0,
+      missionRewardEndo: 55,
+      creditCacheDropped: null,
     });
-
-    // Khora with Ripkas (no Reave) uses 1.85 partsPerCorpse: 32 * 45.7888 * 2.649 + 55 = 3936
-    const khoraRipkas = makeRun("khora-ripkas", {
-      boosterDetectedLocal: true,
-      loadoutAudit: {
-        ...makeRun("khora-ripkas").loadoutAudit!,
-        despoilCount: 1,
-        pilferingDome: true,
-        hasReave: false,
-        khoraHasRipkas: true,
-        hasAkariusRipkas: false,
-      },
-    });
-    expect(estimateHostExpectedEndo(khoraRipkas)?.expected).toBe(3936);
-
-    // Non-Khora with Akarius+Ripkas (no Reave, khoraHasRipkas false) uses 1.25: 32 * 45.7888 * 2.325 + 55 = 3462
-    const nidusRipkas = makeRun("nidus-ripkas", {
-      boosterDetectedLocal: true,
-      loadoutAudit: {
-        ...makeRun("nidus-ripkas").loadoutAudit!,
-        despoilCount: 1,
-        pilferingDome: true,
-        hasReave: false,
-        khoraHasRipkas: false,
-        hasAkariusRipkas: true,
-      },
-    });
-    expect(estimateHostExpectedEndo(nidusRipkas)?.expected).toBe(3462);
   });
 });

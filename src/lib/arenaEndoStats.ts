@@ -169,7 +169,22 @@ const NORMAL_EXECUTIONER_ENDO_PER_DROP = 57.236;
 const DHURNAM_ENDO_PER_DROP = 29.579;
 const BOOSTER_MOD_DROP_CHANCE = 0.8;
 const BASE_MOD_DROP_CHANCE = 0.4;
-const EOM_REWARD_EXPECTED_ENDO = 55;
+const EOM_ENDO_REWARD_AMOUNT = 250;
+const EOM_ENDO_REWARD_CHANCE = 0.22;
+const EOM_CREDIT_CACHE_CHANCE = 0.755;
+const EOM_REWARD_UNCONDITIONAL_EV = EOM_ENDO_REWARD_AMOUNT * EOM_ENDO_REWARD_CHANCE;
+const EOM_REWARD_NO_CACHE_EV =
+  EOM_ENDO_REWARD_AMOUNT * (EOM_ENDO_REWARD_CHANCE / (1 - EOM_CREDIT_CACHE_CHANCE));
+
+/** Infer whether the 5,000 Credits Cache dropped from SP Vodyanoi MISSION_REWARD_CREDITS.
+ *  Base credits are 9,400 (47 × 200); with the 5,000 cache they are 14,400 (72 × 200). */
+export function detectCreditCacheDrop(credits: number | undefined): boolean | null {
+  if (credits === undefined || !Number.isFinite(credits) || credits <= 0) return null;
+  const rounded = Math.round(credits);
+  if (rounded >= 4700 && rounded % 47 === 0) return false;
+  if (rounded >= 14400 && rounded % 900 === 0 && rounded % 47 !== 0) return true;
+  return null;
+}
 
 interface ArenaEndoExpectedResult {
   expected: number;
@@ -177,13 +192,22 @@ interface ArenaEndoExpectedResult {
   high: number;
   effectiveKills: number;
   dhurnamKills: number;
+  zuraKills: number;
+  missionRewardEndo: number;
+  creditCacheDropped: boolean | null;
   deltaPct: number | null;
 }
 
 export function estimateHostExpectedEndo(
   run: Pick<
     ArenaEndoRunRecord,
-    "role" | "outcome" | "boosterDetectedLocal" | "loadoutAudit" | "spawns" | "ocr"
+    | "role"
+    | "outcome"
+    | "boosterDetectedLocal"
+    | "missionRewardCredits"
+    | "loadoutAudit"
+    | "spawns"
+    | "ocr"
   >,
 ): ArenaEndoExpectedResult | null {
   if (run.role !== "HOST" || run.outcome !== "SUCCEEDED") return null;
@@ -191,26 +215,46 @@ export function estimateHostExpectedEndo(
   const totalChamps = run.spawns?.totalChamps ?? 0;
   const effectiveKills =
     totalChamps > 0 ? totalChamps : Math.max(0, 25 - (run.spawns?.minBuggedKills ?? 0));
-  const rawDhurnam = (run.spawns?.waves ?? []).reduce(
+  const waves = run.spawns?.waves ?? [];
+  const rawDhurnam = waves.reduce(
     (sum, wave) => sum + wave.archetypes.filter((archetype) => archetype === "Dhurnam").length,
     0,
   );
+  const rawZura =
+    waves.length > 0
+      ? waves.reduce(
+          (sum, wave) => sum + wave.archetypes.filter((archetype) => archetype === "Zura").length,
+          0,
+        )
+      : (run.spawns?.zuraCount ?? 0);
   const dhurnamKills = Math.min(effectiveKills, rawDhurnam);
-  const normalKills = effectiveKills - dhurnamKills;
+  const zuraKills = Math.min(effectiveKills - dhurnamKills, rawZura);
+  const normalKills = effectiveKills - dhurnamKills - zuraKills;
 
   const audit = run.loadoutAudit;
-  const partsPerCorpse = audit?.khoraHasRipkas || audit?.hasReave ? 1.85 : 1.25;
-  const lootMultiplier =
-    1 +
-    (audit?.pilferingDome ? 0.65 : 0) +
-    ((audit?.despoilCount ?? 0) > 0 ? 0.54 * partsPerCorpse : 0);
+  const pilfer = audit?.pilferingDome ? 0.65 : 0;
+  const desecrate = (audit?.despoilCount ?? 0) > 0 ? 0.54 : 0;
+  // Without Reave, Skana and Ripkas are treated identically (2 parts for normal/Dhurnam, 1 for Zura).
+  // When Khora brings Reave she also brings Ripkas, so Zura gets 2 parts as well.
+  const standardMult = 1 + pilfer + desecrate * 2;
+  const zuraMult = 1 + pilfer + desecrate * (audit?.hasReave ? 2 : 1);
   const modDropChance = run.boosterDetectedLocal ? BOOSTER_MOD_DROP_CHANCE : BASE_MOD_DROP_CHANCE;
 
   const enemyEndo =
-    (normalKills * NORMAL_EXECUTIONER_ENDO_PER_DROP + dhurnamKills * DHURNAM_ENDO_PER_DROP) *
     modDropChance *
-    lootMultiplier;
-  const expected = Math.round(enemyEndo + EOM_REWARD_EXPECTED_ENDO);
+    (normalKills * NORMAL_EXECUTIONER_ENDO_PER_DROP * standardMult +
+      dhurnamKills * DHURNAM_ENDO_PER_DROP * standardMult +
+      zuraKills * NORMAL_EXECUTIONER_ENDO_PER_DROP * zuraMult);
+
+  const creditCacheDropped = detectCreditCacheDrop(run.missionRewardCredits);
+  const missionRewardEndo =
+    creditCacheDropped === true
+      ? 0
+      : creditCacheDropped === false
+        ? EOM_REWARD_NO_CACHE_EV
+        : EOM_REWARD_UNCONDITIONAL_EV;
+
+  const expected = Math.round(enemyEndo + missionRewardEndo);
   const low = Math.round(expected * 0.85);
   const high = Math.round(expected * 1.15);
   const deltaPct =
@@ -218,7 +262,17 @@ export function estimateHostExpectedEndo(
       ? Math.round(((run.ocr.endoTotal - expected) / expected) * 1000) / 10
       : null;
 
-  return { expected, low, high, effectiveKills, dhurnamKills, deltaPct };
+  return {
+    expected,
+    low,
+    high,
+    effectiveKills,
+    dhurnamKills,
+    zuraKills,
+    missionRewardEndo: Math.round(missionRewardEndo * 100) / 100,
+    creditCacheDropped,
+    deltaPct,
+  };
 }
 
 export function formatArenaDuration(seconds: number): string {

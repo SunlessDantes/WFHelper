@@ -229,4 +229,19 @@ describe("createArenaEndoParser", () => {
     expect(run.loadoutAudit?.hasReave).toBe(false);
     expect(run.loadoutAudit?.khoraHasRipkas).toBe(true);
   });
+
+  it("parses EndOfMatch MISSION_REWARD_CREDITS", () => {
+    const lines = [
+      "100.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/KelaArenas/OceanArena.level",
+      "101.000 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/KelaArenas/OceanArena.level ]===",
+      "102.000 Game [Info]: OnStateStarted, mission type=MT_ARENA",
+      "170.000 Script [Info]: EndOfMatch.lua: Initialize",
+      "172.000 Script [Info]: EndOfMatch.lua: NotifyTagMultiple(MISSION_REWARD_CREDITS): 14400",
+      "173.100 Script [Info]: EndOfMatch.lua: Mission Succeeded",
+      "175.000 Script [Info]: EndOfMatch.lua: DBG: HudVis 0",
+    ];
+    const [entry] = feedAll(lines);
+    const run = entry.parsed!;
+    expect(run.missionRewardCredits).toBe(14400);
+  });
 });

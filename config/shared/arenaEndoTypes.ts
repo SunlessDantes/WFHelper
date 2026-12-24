@@ -144,6 +144,7 @@ export interface ArenaEndoRunRecord {
   outcome: ArenaEndoOutcome;
   mode: ArenaEndoMode;
   boosterDetectedLocal: boolean;
+  missionRewardCredits?: number;
   firstEndoIconSec: number | null;
   players?: string[];
   loadoutAudit?: ArenaEndoLoadoutAudit;
