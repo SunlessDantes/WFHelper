@@ -8,6 +8,7 @@ import {
   parseLoginResponseAt,
   scanBufferForAuthz,
   scannableRegionFromMapsLine,
+  tiedAuthzCandidates,
 } from "../../services/gameMemoryAuthz";
 
 const ACC = "0123456789abcdef01234567"; // 24 hex
@@ -384,4 +385,25 @@ it("skips process enumeration and reads when game memory is disabled", async () 
     vi.doUnmock("../../services/win32Process");
     vi.unstubAllEnvs();
   }
+});
+
+describe("tiedAuthzCandidates", () => {
+  it("returns every leader in scan order, not null", () => {
+    const other = `?accountId=ffffffffffffffffffffffff&nonce=99`;
+    const low = `?accountId=aaaaaaaaaaaaaaaaaaaaaaaa&nonce=7`;
+    const counts = new Map([
+      [VALID, 2],
+      [low, 1],
+      [other, 2],
+    ]);
+    expect(tiedAuthzCandidates(counts)).toEqual([VALID, other]);
+    expect(
+      tiedAuthzCandidates(
+        new Map([
+          [VALID, 3],
+          [other, 1],
+        ]),
+      ),
+    ).toEqual([VALID]);
+  });
 });

@@ -282,6 +282,12 @@ export function bestAuthz(counts: Map<string, number>): {
   return { authz: ambiguous ? null : authz, hits, ambiguous };
 }
 
+// Every candidate sharing the top frequency, in scan order (Map keys are already unique).
+export function tiedAuthzCandidates(counts: Map<string, number>): string[] {
+  const top = Math.max(0, ...counts.values());
+  return top === 0 ? [] : [...counts].filter(([, v]) => v === top).map(([k]) => k);
+}
+
 export interface ScannableRegion {
   start: number;
   end: number;
@@ -353,7 +359,7 @@ function* scannableRegions(lines: string[], widen: boolean): Generator<Scannable
   }
 }
 
-function findWarframePid(): number | null {
+export function findWarframePid(): number | null {
   let entries: string[];
   try {
     entries = fs.readdirSync("/proc");
@@ -376,6 +382,8 @@ function findWarframePid(): number | null {
 
 interface AuthzResult {
   authz: string | null;
+  /** Set only on a frequency tie: the tied authz strings, to try against the API. */
+  candidates?: string[];
   // "ok-Nx", "process-not-found", "mem-open-EACCES", "crumbs-not-found"
   reason: string;
 }
@@ -476,8 +484,11 @@ export async function readGameAuthz(): Promise<AuthzResult> {
   }
   const { authz, hits, ambiguous } = bestAuthz(counts);
   if (ambiguous) {
-    log.warn(`Multiple auth matches share the highest frequency (${hits}) - refusing all`);
-    return { authz: null, reason: "crumbs-ambiguous" };
+    const candidates = tiedAuthzCandidates(counts);
+    log.warn(
+      `Multiple auth matches share the highest frequency (${hits}) - ${candidates.length} to try`,
+    );
+    return { authz: null, reason: "crumbs-ambiguous", candidates };
   }
   if (counts.size > 1)
     log.warn(`Multiple distinct auth matches (${counts.size}) - using the most frequent`);

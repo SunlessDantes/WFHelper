@@ -103,6 +103,11 @@ function _loadAccountId(): string | null {
   return _accountId;
 }
 
+/** Account id captured from a previous inventory fetch, if any. */
+export function getKnownAccountId(): string | null {
+  return _loadAccountId();
+}
+
 export function getProfileAccountGeneration(): number {
   return accountGeneration;
 }

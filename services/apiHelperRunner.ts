@@ -5,7 +5,7 @@ import path from "node:path";
 
 import type { HelperRunReason, HelperStatus } from "../config/shared/apiHelperTypes";
 import { recommendScanProfile, type PcSpecs } from "../config/shared/scanProfile";
-import { readGameAuthz } from "./gameMemoryAuthz";
+import { findWarframePid, readGameAuthz } from "./gameMemoryAuthz";
 import { gameMemoryDisabled, readGameAuthzWin } from "./gameMemoryWin";
 import * as codexProfile from "./codexProfile";
 import { resolveEeLogPath } from "./eeLogPath";
@@ -218,13 +218,57 @@ export function getStatus(): HelperStatus {
   };
 }
 
+/** Last authz that ended in a successful fetch, tied to the game process it came from. */
+let _cachedAuth: { authz: string; pid: number } | null = null;
+
+/** HTTP rejection from the inventory API, so callers can tell bad auth from other failures. */
+class InventoryHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+// Cap on tied authz candidates tried per run, so a noisy scan can't spam the API.
+const MAX_AUTH_CANDIDATES = 8;
+
+function isAuthRejection(err: unknown): boolean {
+  return err instanceof InventoryHttpError && (err.status === 401 || err.status === 403);
+}
+
 // Linux reads the auth query from game memory and reuses the same inventory
 // fetch as Windows.
 async function runOnceLinux(started: number): Promise<boolean> {
   _running = true;
-  log.info("Reading inventory auth from game memory...");
 
   if (gameMemoryDisabled()) return settleRun(false, "game-not-running");
+
+  // The marker only sits in game memory shortly after login, but the authz
+  // stays valid for the whole session, so try the last good one first and
+  // skip the multi-GB scan while it works.
+  const pid = findWarframePid();
+  if (_cachedAuth && _cachedAuth.pid !== pid) _cachedAuth = null;
+  if (_cachedAuth) {
+    log.info("Reusing cached auth (skipping game memory scan)");
+    try {
+      const dest = getInventoryTargetPath();
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      await fetchInventoryWithAuthz(_cachedAuth.authz, dest, started);
+      return started === generation && settleRun(true);
+    } catch (err) {
+      if (started !== generation) return false;
+      if (!isAuthRejection(err)) {
+        log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
+        return settleRun(false);
+      }
+      log.warn("Cached auth rejected - rescanning game memory");
+      _cachedAuth = null;
+    }
+  }
+
+  log.info("Reading inventory auth from game memory...");
   const result = await readGameAuthz().catch((err) => {
     if (started !== generation) return null;
     log.error("Game memory read failed:", err instanceof Error ? err.message : String(err));
@@ -233,6 +277,9 @@ async function runOnceLinux(started: number): Promise<boolean> {
 
   if (started !== generation) return false;
   if (!result?.authz) {
+    if (result?.candidates?.length) {
+      return runAmbiguousCandidates(result.candidates, started, pid);
+    }
     if (result?.reason === "process-not-found") {
       log.warn("Warframe is not running - start the game and log in first.");
       return settleRun(false, "game-not-running");
@@ -258,12 +305,53 @@ async function runOnceLinux(started: number): Promise<boolean> {
   }
   try {
     await fetchInventoryWithAuthz(result.authz, dest, started);
-    return started === generation && settleRun(true);
+    if (started !== generation) return false;
+    if (pid) _cachedAuth = { authz: result.authz, pid };
+    return settleRun(true);
   } catch (err) {
     if (started !== generation) return false;
     log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
     return settleRun(false);
   }
+}
+
+// Tied scan matches: known account first, then 401/403 moves to the next one;
+// network/5xx errors stop the run. All rejected counts as a missing auth.
+async function runAmbiguousCandidates(
+  tied: string[],
+  started: number,
+  pid: number | null,
+): Promise<boolean> {
+  const known = codexProfile.getKnownAccountId();
+  const rank = (a: string) => (known && a.includes(`accountId=${known}&`) ? 0 : 1);
+  const list = tied
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+    .map((x) => x.a)
+    .slice(0, MAX_AUTH_CANDIDATES);
+  const dest = getInventoryTargetPath();
+  try {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+  } catch {
+    // dir already exists or cannot be created - fetch will surface any write error
+  }
+  for (const [i, authz] of list.entries()) {
+    try {
+      await fetchInventoryWithAuthz(authz, dest, started);
+      if (started !== generation) return false;
+      log.info(`Auth acquired from game memory (ambiguous, candidate ${i + 1}/${list.length})`);
+      if (pid) _cachedAuth = { authz, pid };
+      return settleRun(true);
+    } catch (err) {
+      if (started !== generation) return false;
+      if (isAuthRejection(err)) continue;
+      log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
+      return settleRun(false);
+    }
+  }
+  log.warn(`All ${list.length} ambiguous auth candidates were rejected`);
+  const reason = await classifyNotLoggedIn();
+  return started === generation && settleRun(false, reason);
 }
 
 export function runOnce(): Promise<boolean> {
@@ -375,6 +463,9 @@ async function fetchInventoryWithAuthz(
     Accept: "application/json,*/*",
   };
   let lastErr: unknown = null;
+  // A 401/403 from any host means the authz is bad, even if the other host
+  // then fails with 5xx or a timeout; don't let that mask it.
+  let authErr: InventoryHttpError | null = null;
   for (const host of hosts) {
     const url = `https://${host}/api/inventory.php${authz}`;
     try {
@@ -386,7 +477,11 @@ async function fetchInventoryWithAuthz(
         log.info(`Inventory fetched from ${host} (${res.body.length} bytes)`);
         return;
       }
-      lastErr = new Error(`${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`);
+      lastErr = new InventoryHttpError(
+        `${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`,
+        res.statusCode,
+      );
+      if (isAuthRejection(lastErr)) authErr ??= lastErr as InventoryHttpError;
       log.warn(String(lastErr));
     } catch (err) {
       if (started !== generation) return;
@@ -394,7 +489,7 @@ async function fetchInventoryWithAuthz(
       log.warn(`${host} request error:`, err instanceof Error ? err.message : String(err));
     }
   }
-  throw lastErr ?? new Error("All inventory hosts failed");
+  throw authErr ?? lastErr ?? new Error("All inventory hosts failed");
 }
 
 /** Preserve the inventory mtime cooldown across restarts.
