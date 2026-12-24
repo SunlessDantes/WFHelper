@@ -353,7 +353,7 @@ function* scannableRegions(lines: string[], widen: boolean): Generator<Scannable
   }
 }
 
-function findWarframePid(): number | null {
+export function findWarframePid(): number | null {
   let entries: string[];
   try {
     entries = fs.readdirSync("/proc");
