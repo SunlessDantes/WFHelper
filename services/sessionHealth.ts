@@ -86,19 +86,31 @@ export function endSessionCleanly(): void {
   writeState({ status: "clean", startedAt: state?.startedAt ?? Date.now() });
 }
 
-/** Crashpad dumps written during the previous session, newest first. */
+// Windows Crashpad keeps dumps in reports. Linux and macOS use pending and
+// completed instead, and with uploads off a dump stays in pending.
+const DUMP_FOLDERS = ["reports", "pending", "completed"];
+
+/** Crashpad dumps written during the previous session, newest first, as paths
+ *  relative to the crash dumps folder. */
 export function crashDumpsFromPreviousSession(crashDumpsPath: string): string[] {
-  const reports = path.join(crashDumpsPath, "reports");
-  if (!previousStart || !fs.existsSync(reports)) return [];
+  if (!previousStart) return [];
+  const since = previousStart - DUMP_MATCH_WINDOW_MS;
 
   try {
-    return fs
-      .readdirSync(reports)
-      .filter((name) => name.toLowerCase().endsWith(".dmp"))
-      .map((name) => ({ name, at: fs.statSync(path.join(reports, name)).mtimeMs }))
-      .filter((entry) => entry.at >= previousStart - DUMP_MATCH_WINDOW_MS)
+    return DUMP_FOLDERS.flatMap((folder) => {
+      const dir = path.join(crashDumpsPath, folder);
+      if (!fs.existsSync(dir)) return [];
+      return fs
+        .readdirSync(dir)
+        .filter((name) => name.toLowerCase().endsWith(".dmp"))
+        .map((name) => ({
+          file: path.join(folder, name),
+          at: fs.statSync(path.join(dir, name)).mtimeMs,
+        }));
+    })
+      .filter((entry) => entry.at >= since)
       .sort((a, b) => b.at - a.at)
-      .map((entry) => entry.name);
+      .map((entry) => entry.file);
   } catch (err) {
     log.warn("[SessionHealth] dump scan failed:", normalizeErrorMessage(err));
     return [];
