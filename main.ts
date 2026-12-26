@@ -87,7 +87,7 @@ import * as relicDataUpdate from "./services/relicDataUpdate";
 import * as wfcdFeedUpdate from "./services/wfcdFeedUpdate";
 import * as eeLogMonitor from "./services/eeLogMonitor";
 import * as rewardScanner from "./services/rewardScanner";
-import * as rewardOcrOnnx from "./services/rewardOcrOnnx";
+import { stopOcrProcess, warmupOcr } from "./services/ocrProcess";
 import * as autoUpdater from "./services/autoUpdater";
 import * as rivenBestAttributes from "./services/rivenBestAttributes";
 import * as warframeStatus from "./services/warframeStatus";
@@ -859,7 +859,7 @@ void app.whenReady().then(async () => {
   // Load Paddle before the first reward scan needs it.
   setTimeout(() => {
     if (isQuitting()) return;
-    void rewardOcrOnnx.warmupRewardStripOnnx();
+    void warmupOcr();
   }, 6000).unref();
 
   // Keep WFCD parsing and the database rebuild off first paint.
@@ -1018,6 +1018,7 @@ app.on("will-quit", () => {
   } catch {
     // ignore
   }
+  stopOcrProcess();
 
   const tempOcrPath = path.join(os.tmpdir(), "wf-companion-reward-ocr.png");
   try {

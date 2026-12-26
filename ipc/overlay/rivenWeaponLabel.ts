@@ -3,13 +3,12 @@ import type { NativeImage } from "electron";
 import { withScope } from "../../services/logger";
 import { areOcrDebugDumpsEnabled } from "../../services/rewardScanDebug";
 import { cropRectContent } from "../../services/rewardScannerImage";
-import { recognizeRewardStripOnnx } from "../../services/rewardOcrOnnx";
 import { findWeaponByLabelLine, type WeaponLabelMatch } from "../../services/rivenData";
-import { paddleRecognizerAvailable, recognizePaddleCrops } from "../../services/rivenOcrOnnx";
+import { paddleRecognizerAvailable } from "../../services/rivenOcrOnnx";
 import type { CaptureResult } from "../../services/screenCapture";
 import { userDataPath } from "../../services/userDataPath";
 import { rivenContentRect } from "./rivenScanImage";
-import { loadSharp } from "../../services/sharpRuntime";
+import { readWeaponLabelStrip, recognizeCaptionCrop } from "../../services/ocrProcess";
 
 const log = withScope("rivenScan");
 
@@ -70,26 +69,15 @@ export async function readWeaponLabelFromPanelPng(
   contentHeight: number,
   options: { invert?: boolean; upscale?: boolean; uiScale?: number; clahe?: boolean } = {},
 ): Promise<WeaponLabelMatch | null> {
-  let normalized = png;
   // Interface scale shrinks text independently of resolution.
   const uiCorrection = 1 / Math.min(1, Math.max(0.5, options.uiScale ?? 1));
   const scale = (REFERENCE_CONTENT_HEIGHT / Math.max(1, contentHeight)) * uiCorrection;
   const resize = scale < 0.98 || uiCorrection > 1.02 || (options.upscale !== false && scale > 1.02);
-  if (resize || options.invert || options.clahe) {
-    const sharp = loadSharp();
-    const meta = await sharp(png).metadata();
-    const height = Math.max(1, Math.round((meta.height ?? 1) * scale));
-    let pipeline = sharp(png);
-    if (resize) {
-      pipeline = pipeline.resize({ height, kernel: "lanczos3" });
-    }
-    // Equalization keeps low-luminance theme captions above the threshold.
-    if (options.clahe) pipeline = pipeline.grayscale().clahe({ width: 64, height: 64 });
-    if (options.invert) pipeline = pipeline.negate({ alpha: false });
-    normalized = await pipeline.png().toBuffer();
-  }
-
-  const read = await recognizeRewardStripOnnx(normalized);
+  const read = await readWeaponLabelStrip(png, {
+    scale: resize ? scale : undefined,
+    clahe: options.clahe,
+    invert: options.invert,
+  });
   if (!read || read.rows.length === 0) {
     log.info("[RivenScan] fits-in label: no legible rows");
     return null;
@@ -149,17 +137,8 @@ async function recognizeCaptionBand(
   const height = Math.min(h - y, Math.round(rect.height));
   if (width < 24 || height < 10) return null;
 
-  const sharp = loadSharp();
   const band = wideCrop.crop({ x, y, width, height });
-  const { data, info } = await sharp(band.toPNG())
-    .resize(width * CAPTION_UPSCALE, height * CAPTION_UPSCALE, { kernel: "lanczos3" })
-    .normalise()
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const results = await recognizePaddleCrops([
-    { data: data as Buffer, width: info.width as number, height: info.height as number },
-  ]);
+  const results = await recognizeCaptionCrop(band.toPNG(), width, height, CAPTION_UPSCALE);
   const text = results[0]?.text?.trim() ?? "";
   const match = text ? findWeaponByLabelLine([text]) : null;
   log.info(
