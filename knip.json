@@ -8,6 +8,7 @@
     "preload-trade-notification.ts",
     "preload-arbi.ts",
     "services/keyHookWorker.ts",
+    "services/ocrWorker.ts",
     "src/App.svelte",
     "src/modals/**/*.svelte",
     "src/views/**/*.svelte",

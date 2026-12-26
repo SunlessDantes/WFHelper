@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sharpConcurrencyTarget } from "../../services/sharpRuntime";
+import { sharpBlockedHere, sharpConcurrencyTarget } from "../../services/sharpRuntime";
 
 describe("sharp concurrency", () => {
   it("bounds libvips at four threads on a large machine", () => {
@@ -21,5 +21,17 @@ describe("sharp concurrency", () => {
 
   it("falls back to one when the cpu count does not read as a number", () => {
     expect(sharpConcurrencyTarget(Number.NaN)).toBe(1);
+  });
+});
+
+describe("sharp main-process guard", () => {
+  it("blocks sharp only in the Linux main process, where its glib clashes with Electron's", () => {
+    expect(sharpBlockedHere("linux", "browser")).toBe(true);
+    expect(sharpBlockedHere("linux", "utility")).toBe(false);
+    expect(sharpBlockedHere("win32", "browser")).toBe(false);
+  });
+
+  it("leaves plain node and test runs alone", () => {
+    expect(sharpBlockedHere("linux", undefined)).toBe(false);
   });
 });

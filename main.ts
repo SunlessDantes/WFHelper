@@ -87,7 +87,7 @@ import * as relicDataUpdate from "./services/relicDataUpdate";
 import * as wfcdFeedUpdate from "./services/wfcdFeedUpdate";
 import * as eeLogMonitor from "./services/eeLogMonitor";
 import * as rewardScanner from "./services/rewardScanner";
-import * as rewardOcrOnnx from "./services/rewardOcrOnnx";
+import { stopOcrProcess, warmupOcr } from "./services/ocrProcess";
 import * as autoUpdater from "./services/autoUpdater";
 import * as rivenBestAttributes from "./services/rivenBestAttributes";
 import * as warframeStatus from "./services/warframeStatus";
@@ -474,14 +474,12 @@ function reportSessionHealth(profileStage: ProfileStage): void {
   const dumps = crashDumpsFromPreviousSession(app.getPath("crashDumps"));
   log.warn(
     `[Startup] previous session ended without shutting down` +
-      (dumps.length > 0 ? `; crash dump: ${dumps[0]}` : " (no crash dump)"),
+      (dumps.length > 0 ? `; crash dump: ${path.basename(dumps[0])}` : " (no crash dump)"),
   );
   if (dumps.length > 0) {
-    void summarizeCrashDump(path.join(app.getPath("crashDumps"), "reports", dumps[0])).then(
-      (summary) => {
-        if (summary) log.warn(`[Startup] crash dump says: ${summary}`);
-      },
-    );
+    void summarizeCrashDump(path.join(app.getPath("crashDumps"), dumps[0])).then((summary) => {
+      if (summary) log.warn(`[Startup] crash dump says: ${summary}`);
+    });
   }
   if (foreign.length > 0) log.warn(`[Startup] foreign module paths: ${foreign.join(", ")}`);
 
@@ -859,7 +857,7 @@ void app.whenReady().then(async () => {
   // Load Paddle before the first reward scan needs it.
   setTimeout(() => {
     if (isQuitting()) return;
-    void rewardOcrOnnx.warmupRewardStripOnnx();
+    void warmupOcr();
   }, 6000).unref();
 
   // Keep WFCD parsing and the database rebuild off first paint.
@@ -1018,6 +1016,7 @@ app.on("will-quit", () => {
   } catch {
     // ignore
   }
+  stopOcrProcess();
 
   const tempOcrPath = path.join(os.tmpdir(), "wf-companion-reward-ocr.png");
   try {
