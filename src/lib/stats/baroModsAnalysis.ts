@@ -13,6 +13,8 @@ const DUE_SOON_DAYS = 28;
 const WATCH_DAYS = 56;
 const CONSISTENT_REL_MAD = 0.15;
 const MODERATE_REL_MAD = 0.3;
+/** Exponential recency decay per interval (half-life ≈ 4.27 intervals). */
+const RECENCY_DECAY = 0.85;
 
 export type BaroModPattern = "consistent" | "moderate" | "irregular" | "singleGap" | "insufficient";
 
@@ -82,10 +84,25 @@ interface BaroModFilterOptions {
   sortDir: "asc" | "desc";
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+function weightedMedian(values: readonly number[], weights: readonly number[]): number {
+  const pairs = values
+    .map((value, idx) => ({ value, weight: weights[idx] ?? 0 }))
+    .filter((pair) => pair.weight > 0)
+    .sort((a, b) => a.value - b.value);
+  if (pairs.length === 0) return 0;
+  const totalWeight = pairs.reduce((sum, pair) => sum + pair.weight, 0);
+  const half = totalWeight / 2;
+  let cumulative = 0;
+  for (let i = 0; i < pairs.length; i += 1) {
+    cumulative += pairs[i].weight;
+    if (cumulative >= half) {
+      if (Math.abs(cumulative - half) < 1e-12 && i + 1 < pairs.length) {
+        return (pairs[i].value + pairs[i + 1].value) / 2;
+      }
+      return pairs[i].value;
+    }
+  }
+  return pairs[pairs.length - 1].value;
 }
 
 function validAmount(value: unknown): number | null {
@@ -294,8 +311,14 @@ export function analyzeBaroMods(
       minDays = Math.min(...intervalsDays);
       maxDays = Math.max(...intervalsDays);
       avgDays = Math.round(intervalsDays.reduce((sum, gap) => sum + gap, 0) / intervalsDays.length);
-      const rawMedian = median(intervalsDays);
-      const rawMad = median(intervalsDays.map((gap) => Math.abs(gap - rawMedian)));
+      const weights = intervalsDays.map(
+        (_, idx) => RECENCY_DECAY ** (intervalsDays.length - 1 - idx),
+      );
+      const rawMedian = weightedMedian(intervalsDays, weights);
+      const rawMad = weightedMedian(
+        intervalsDays.map((gap) => Math.abs(gap - rawMedian)),
+        weights,
+      );
       medianDays = Math.round(rawMedian);
       madDays = Math.round(rawMad);
       relMad = rawMedian > 0 ? Math.round((rawMad / rawMedian) * 100) / 100 : 1;

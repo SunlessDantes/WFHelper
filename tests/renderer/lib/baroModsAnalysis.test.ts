@@ -102,18 +102,19 @@ describe("analyzeBaroMods", () => {
     const weapon = "/Lotus/Weapons/VoidTrader/PrismaSkana";
 
     // Consistent despite a 7-day special event outlier: gaps [126, 126, 126, 7, 147] -> median 126, MAD 0
+    // Moderate under recency weighting: cryo gaps [84, 140, 140, 112] -> weighted median 112, weighted MAD 28 (0.25)
     const history = makeHistory([
       { offsetDays: 0, items: [ppp, cryo, gambit, single, pair, weapon] },
       { offsetDays: 56, items: [gambit] },
-      { offsetDays: 98, items: [cryo] },
+      { offsetDays: 84, items: [cryo] },
       { offsetDays: 126, items: [ppp, pair] },
       { offsetDays: 224, items: [cryo] },
       { offsetDays: 252, items: [ppp] },
-      { offsetDays: 308, items: [cryo] },
+      { offsetDays: 364, items: [cryo] },
       { offsetDays: 378, items: [ppp] },
       { offsetDays: 385, items: [ppp] },
-      { offsetDays: 448, items: [cryo] },
       { offsetDays: 450, items: [gambit] },
+      { offsetDays: 476, items: [cryo] },
       { offsetDays: 532, items: [ppp] },
       { offsetDays: 602, items: [gambit] },
     ]);
@@ -158,6 +159,23 @@ describe("analyzeBaroMods", () => {
     expect(result.ownedSellSoonCount).toBe(1);
   });
 
+  it("weights recent intervals more heavily when a mod's cadence drifts longer", () => {
+    const ppp = "/Lotus/Upgrades/Mods/Melee/Expert/WeaponMeleeDamageModExpert";
+    // Gaps: [98, 98, 168, 168] -> unweighted median is 133, recency-weighted median (0.85) is 168
+    const history = makeHistory([
+      { offsetDays: 0, items: [ppp] },
+      { offsetDays: 98, items: [ppp] },
+      { offsetDays: 196, items: [ppp] },
+      { offsetDays: 364, items: [ppp] },
+      { offsetDays: 532, items: [ppp] },
+    ]);
+    const result = analyzeBaroMods(history, null, null, SAMPLE_DB, dayMs(600));
+    const row = result.rows.find((r) => r.uniqueName === ppp)!;
+    expect(row.medianDays).toBe(168);
+    expect(row.daysUntilNext).toBe(100);
+    expect(row.status).toBe("lowRisk");
+  });
+
   it("analyzes the real Baro history seed with only mods included", () => {
     const result = analyzeBaroMods(
       BARO_HISTORY_SEED,
@@ -166,6 +184,7 @@ describe("analyzeBaroMods", () => {
       SAMPLE_DB,
       Date.UTC(2026, 11, 21),
     );
+    expect(result.visitCount).toBeGreaterThanOrEqual(100);
     expect(result.rows.length).toBeGreaterThan(70);
     expect(result.consistentCount).toBeGreaterThan(0);
     expect(result.moderateCount).toBeGreaterThan(0);

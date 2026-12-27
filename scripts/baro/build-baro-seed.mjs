@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fetches Warframe Wiki Module:Baro/data and builds src/data/baroHistorySeed.json
-// containing regular Baro Ki'Teer visits from 2025-01-01 through 2026-10-01
+// containing regular Baro Ki'Teer visits from 2022-10-01 through 2026-10-01
 // (before the Cloudflare Worker began recording live visits on 2026-10-02).
 // TennoCon relay visits and BaroTreasureBox / Void Surplus are excluded.
 
@@ -14,7 +14,7 @@ const OUTPUT_PATH = join(REPO_ROOT, "src", "data", "baroHistorySeed.json");
 const WIKI_API =
   "https://wiki.warframe.com/api.php?action=query&titles=Module:Baro/data&prop=revisions&rvprop=content&format=json";
 
-const START_DATE = "2025-01-01";
+const START_DATE = "2022-10-01";
 const END_DATE_EXCLUSIVE = "2026-10-02";
 const HOUR_MS = 3_600_000;
 const VISIT_DURATION_MS = 48 * HOUR_MS;

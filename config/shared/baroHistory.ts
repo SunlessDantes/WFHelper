@@ -29,7 +29,7 @@ export interface BaroHistory {
 }
 
 export const BARO_HISTORY_KEY = "baro:history:v1";
-export const BARO_HISTORY_MAX_VISITS = 128;
+export const BARO_HISTORY_MAX_VISITS = 256;
 export const BARO_HISTORY_MAX_ITEMS = 5000;
 
 function timestamp(value: unknown): value is number {

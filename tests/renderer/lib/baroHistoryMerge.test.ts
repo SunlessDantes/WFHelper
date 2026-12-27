@@ -8,17 +8,17 @@ const ITEM_A = "/Lotus/Upgrades/Mods/Warframe/Expert/AvatarPowerMaxModExpert";
 const ITEM_B = "/Lotus/Upgrades/Mods/Rifle/Expert/WeaponCritChanceModExpert";
 
 describe("BARO_HISTORY_SEED", () => {
-  it("passes validation, starts in Jan 2025, stops before Oct 2 2026, and excludes TennoCon", () => {
+  it("passes validation, starts in Oct 2022, stops before Oct 2 2026, and excludes TennoCon", () => {
     expect(BARO_HISTORY_SEED).not.toBeNull();
     const seed = BARO_HISTORY_SEED!;
-    expect(seed.visits.length).toBeGreaterThanOrEqual(40);
+    expect(seed.visits.length).toBeGreaterThanOrEqual(100);
     expect(seed.coverageStart).not.toBeNull();
 
     const startIso = new Date(seed.coverageStart!).toISOString();
-    expect(startIso.startsWith("2025-01-")).toBe(true);
+    expect(startIso.startsWith("2022-10-")).toBe(true);
 
     const cutoff = Date.UTC(2026, 9, 2, 0, 0, 0);
-    const tennoConDates = new Set(["2025-07-19", "2026-07-11"]);
+    const tennoConDates = new Set(["2023-08-26", "2024-07-20", "2025-07-19", "2026-07-11"]);
     for (const visit of seed.visits) {
       expect(visit.activation).toBeLessThan(cutoff);
       const day = new Date(visit.activation).toISOString().slice(0, 10);
