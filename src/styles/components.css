@@ -71,6 +71,7 @@
     gap: 0.45rem;
   }
   .shared-filter-search {
+    flex: 1 1 14rem;
     min-width: 14rem;
   }
   .shared-filter-sort {
@@ -228,8 +229,13 @@
   .shared-filter-bar-inline {
     margin-bottom: 0;
     flex: 1 1 auto;
+    min-width: 0;
+  }
+  .shared-filter-bar-inline .shared-filter-controls {
+    width: 100%;
   }
   .shared-filter-bar-inline .shared-filter-search {
+    flex: 1 1 11rem;
     min-width: 11rem;
   }
   .shared-filter-bar-inline .filter-tabs {
@@ -283,22 +289,78 @@
   .search-box input:not(:placeholder-shown) {
     padding-right: 1.9rem;
   }
-  .search-box-clear {
+  .search-box.search-box-query-active input {
+    border-color: var(--accent);
+  }
+  .search-box.search-box-query-active svg {
+    color: var(--accent);
+  }
+  .search-box-actions {
     position: absolute;
     right: 0.3rem;
     top: 50%;
     transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+  }
+  .search-box-clear {
     border: 0;
     background: transparent;
     color: var(--text-muted);
     font-size: 1rem;
     line-height: 1;
-    padding: 0.25rem 0.45rem;
+    padding: 0.25rem 0.35rem;
     border-radius: var(--radius-md);
     cursor: pointer;
   }
   .search-box-clear:hover {
     color: var(--text-primary);
+  }
+  .search-box-popover {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    left: 0;
+    z-index: 60;
+    min-width: 19rem;
+    max-width: min(26rem, 85vw);
+    max-height: 20rem;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-raised);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-base) 75%, transparent);
+  }
+  .search-box-suggestion {
+    display: flex;
+    width: 100%;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    padding: 0.32rem 0.45rem;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .search-box-suggestion:hover,
+  .search-box-suggestion.active {
+    background: var(--surface-hover);
+  }
+  .search-box-suggestion-label {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.75rem;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .search-box-suggestion-desc {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    text-align: right;
   }
 
   .filter-tabs {

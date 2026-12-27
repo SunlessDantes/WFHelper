@@ -211,7 +211,12 @@
   <div class="view-controls shared-filter-controls">
     {#each visibleControls as id (id)}
       {#if id === "search"}
-        <SearchBox class="shared-filter-search" value={state.search} onValueChange={setSearch} />
+        <SearchBox
+          class="shared-filter-search"
+          queryScope={scope}
+          value={state.search}
+          onValueChange={setSearch}
+        />
       {:else if id === "prime"}
         <div class="shared-select-group">
           <span class="shared-chip-label">{$tr("common.prime")}</span>

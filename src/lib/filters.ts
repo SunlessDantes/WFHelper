@@ -2,13 +2,13 @@ import type { MessageKey } from "./i18n.js";
 import type {
   FilterControlId,
   FilterScope,
-  FoundryState,
   SharedFiltersState,
   SortDirection,
 } from "../types/filters.js";
-import type { MasteryStatus, PartType } from "../types/inventory.js";
 import { isUnownedRow } from "./inventory/modCollection.js";
 import { itemLabel } from "./itemLabel.js";
+import { compileSearchQuery } from "./searchQuery.js";
+import { SHARED_ITEM_SEARCH_ADAPTER, type SearchableItem } from "./searchAdapters.js";
 
 // Value-like sorts read best-first; name/tier/time and "parts to complete"
 // read ascending. Every view derives its default direction from this.
@@ -49,52 +49,7 @@ export function nextColumnSort<K extends string>(
   return { sortBy: sortKey, sortDirection: current.sortDirection === "asc" ? "desc" : "asc" };
 }
 
-interface FilterableItem {
-  name: string;
-  displayName?: string;
-  category?: string;
-  categoryLabel?: string;
-  internalName?: string;
-  keywords?: string[];
-  isPrime?: boolean;
-  rank?: number;
-  maxRank?: number;
-  status?: MasteryStatus | string;
-  platinum?: number | null;
-  ducats?: number | null;
-  amount?: number | null;
-  combinedAmount?: number | null;
-  ducatonator?: number | null;
-  completeSets?: number | boolean | null;
-  missingParts?: number | null;
-  /** Distinct component types owned; null when the item has no parts to track. */
-  partsOwned?: number | null;
-  orderPlaced?: boolean;
-  /** Both undefined when nothing masterable needs the item (mods, resources). */
-  parentMastered?: boolean;
-  spare?: boolean;
-  vaulted?: boolean;
-  owned?: boolean;
-  currentlyOwned?: boolean;
-  partType?: PartType;
-  favorite?: boolean;
-  equipped?: boolean;
-  leveledUp?: boolean;
-  subsumed?: boolean | undefined;
-  count?: number | null;
-  time?: number | null;
-  disposition?: number | null;
-  rerolls?: number | null;
-  grade?: string | number | null;
-  gradeRank?: number | null;
-  /** Second grade axis (riven attribute quality); the caller supplies the rank. */
-  attrGradeRank?: number | null;
-  masteryXpRemaining?: number | null;
-  /** Undefined when no foundry state applies (already owned and mastered). */
-  foundryState?: FoundryState | undefined;
-  /** A blueprint for a part of something bigger, rather than the thing itself. */
-  looseComponent?: boolean;
-}
+type FilterableItem = SearchableItem;
 
 const GRADE_ORDER: Record<string, number> = {
   S: 6,
@@ -113,24 +68,16 @@ function isMastered(item: FilterableItem): boolean {
   return false;
 }
 
-function includesQuery(field: string | undefined, query: string): boolean {
-  return typeof field === "string" && field.toLowerCase().includes(query);
-}
+let cachedSearchRaw = "";
+let cachedSearchFn: (item: SearchableItem) => boolean = () => true;
 
-/** The one search rule for every row shape; sparse rows (resources) just miss fields. */
+/** The one search rule for every row shape; supports plain text and DIM-style query predicates. */
 export function matchesSearch(item: FilterableItem, search: string): boolean {
-  const query = search.trim().toLowerCase();
-  if (!query) return true;
-
-  // Both names: the list shows the localized one but traders search in English.
-  // Field by field rather than an array so a thousands-row list allocates nothing.
-  if (includesQuery(item.name, query)) return true;
-  if (includesQuery(item.displayName, query)) return true;
-  if (includesQuery(item.category, query)) return true;
-  if (includesQuery(item.categoryLabel, query)) return true;
-  if (includesQuery(item.internalName, query)) return true;
-  if (!Array.isArray(item.keywords)) return false;
-  return item.keywords.some((keyword) => includesQuery(keyword, query));
+  if (search !== cachedSearchRaw) {
+    cachedSearchRaw = search;
+    cachedSearchFn = compileSearchQuery(search, SHARED_ITEM_SEARCH_ADAPTER);
+  }
+  return cachedSearchFn(item);
 }
 
 function matchesYesNo(

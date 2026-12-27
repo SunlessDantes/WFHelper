@@ -46,10 +46,11 @@
     getCachedEv,
     getCachedGoldPlat,
     relicGroupHasMatchingReward,
-    relicGroupMatchesSearch,
   } from "../lib/relic.js";
   import { invoke, send } from "../lib/ipc.js";
   import { tr, type MessageKey } from "../lib/i18n.js";
+  import { RELIC_SEARCH_KNOWN_KEYS, createRelicSearchMatcher } from "../lib/searchAdapters.js";
+  import { extractPlainSearchText } from "../lib/searchQuery.js";
   import HeaderTabs from "../components/HeaderTabs.svelte";
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
@@ -391,12 +392,25 @@
       };
     });
 
+    const matchRelicQuery = createRelicSearchMatcher(filters.search, qualityLabels);
     return selectRelicPlannerRows(rows, filters, {
-      matchesSearch: (row) =>
-        relicGroupMatchesSearch(row.group, filters.search, {
-          qualityLabels,
-          ownedCounts: hasInventory ? (ownedCounts[row.group.key] ?? null) : undefined,
-        }),
+      matchesSearch: (row) => {
+        const hasNeeded = needs
+          ? needs.get(row.group.key)?.level != null
+          : groupHasNeededReward(row.group, needContext);
+        return matchRelicQuery({
+          group: row.group,
+          name: row.name,
+          tier: row.tier,
+          vaulted: row.vaulted,
+          ownedTotal: row.ownedTotal,
+          plat: row.plat,
+          goldPlat: row.goldPlat,
+          ducat: row.ducat,
+          ownedByQuality: hasInventory ? (ownedCounts[row.group.key] ?? null) : undefined,
+          hasNeededReward: hasNeeded,
+        });
+      },
       hasNeededReward: (row) =>
         needs
           ? needs.get(row.group.key)?.level != null
@@ -430,7 +444,7 @@
   $: highlightedRewardKey = $relicDb
     ? resolveUniqueRelicRewardSearchKey(
         Object.values($relicDb.groups),
-        $relicViewState.search,
+        extractPlainSearchText($relicViewState.search, RELIC_SEARCH_KNOWN_KEYS),
         QUALITY_LABELS,
       )
     : null;
@@ -656,14 +670,15 @@
             />
           </div>
           <div
-            class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 pb-2 [&_.shared-filter-select]:min-w-0 [&_.shared-filter-select]:pr-3"
+            class="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 pb-2 [&_.shared-filter-select]:min-w-0 [&_.shared-filter-select]:pr-3"
             data-relic-filter-controls
           >
             <SearchBox
+              queryScope="relics"
               value={$relicViewState.search}
               onValueChange={(search) => setRelicFilter({ search })}
               placeholder={$tr("relics.searchPlaceholder")}
-              class="w-40 min-w-40 shrink-0"
+              class="min-w-40 flex-1"
             />
 
             <!-- A select clips its value without an ellipsis. -->

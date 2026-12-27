@@ -472,8 +472,27 @@
         // No slug: the market never sells it. A slug with no cached price is only unknown.
         return slug ? (getCachedPriceState(slug)?.median ?? null) : "unlisted";
       });
+      const dbEntry =
+        (item.uniqueName ? db?.[item.uniqueName] : undefined) ?? db?.[item.internalName];
+      const isExalted =
+        dbEntry?.exalted === true ||
+        (typeof dbEntry?.type === "string" && /exalted/i.test(dbEntry.type));
       return {
         ...item,
+        ...(typeof dbEntry?.type === "string" && dbEntry.type.length > 0
+          ? { itemType: dbEntry.type }
+          : {}),
+        ...(typeof dbEntry?.productCategory === "string" && dbEntry.productCategory.length > 0
+          ? { productCategory: dbEntry.productCategory }
+          : {}),
+        ...(typeof dbEntry?.category === "string" && dbEntry.category.length > 0
+          ? { dbCategory: dbEntry.category }
+          : {}),
+        ...(dbEntry?.incarnon ? { incarnon: true } : {}),
+        ...(dbEntry?.beam ? { beam: true } : {}),
+        ...(dbEntry?.speargun ? { speargun: true } : {}),
+        ...(dbEntry?.glaive ? { glaive: true } : {}),
+        ...(isExalted ? { exalted: true } : {}),
         masteryXpRemaining: item.masteryXpRemaining ?? 0,
         components,
         mastered,

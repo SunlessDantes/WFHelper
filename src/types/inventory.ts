@@ -74,6 +74,9 @@ export interface ItemDbEntry {
   wikiaUrl?: string | null;
   exalted?: boolean;
   incarnon?: true;
+  beam?: true;
+  speargun?: true;
+  glaive?: true;
   masterable?: boolean;
   ducats?: number | null;
   recipe?: RecipeData;
@@ -197,6 +200,9 @@ export interface ParsedItem extends MarketAcquisition {
   equipped?: boolean;
   equippedCount?: number;
   equippedIn?: string[];
+  formaCount?: number;
+  incarnonInstalled?: boolean;
+  gilded?: boolean;
   leveledUp?: boolean;
   debugReason?: string;
   [key: string]: unknown;

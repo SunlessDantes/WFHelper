@@ -236,9 +236,9 @@ test.describe("Shared view layout", () => {
   });
 
   // A rotated monitor lands the inventory header in the band where the tabs no
-  // longer fit beside the search box. They must not wrap mid-row and strand the
-  // controls next to a strip of empty header.
-  test("Inventory tabs keep one row when the search box has to drop below", async () => {
+  // longer fit beside trailing tab-row controls. They must not wrap mid-row and
+  // strand the controls next to a strip of empty header.
+  test("Inventory tabs keep one row when trailing tab-row controls drop below", async () => {
     for (const viewport of [
       { width: 1150, height: 1900 },
       { width: 1280, height: 2000 },
@@ -256,6 +256,7 @@ test.describe("Shared view layout", () => {
           tabCount: tabs.length,
           natural: tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0),
           available: row?.clientWidth ?? 0,
+          controlsWidth: controls?.getBoundingClientRect().width ?? 0,
           rows: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
           tabsBottom: tabs.length
             ? Math.max(...tabs.map((tab) => tab.getBoundingClientRect().bottom))
@@ -273,7 +274,7 @@ test.describe("Shared view layout", () => {
       // and the controls drop beneath them rather than wrapping the tabs.
       if (header.available >= header.natural) {
         expect(header.rows).toBe(1);
-        if (header.available < header.natural + 360) {
+        if (header.controlsWidth > 0 && header.available < header.natural + header.controlsWidth) {
           expect(header.controlsTop).toBeGreaterThanOrEqual(header.tabsBottom!);
         }
       }

@@ -205,6 +205,10 @@
     count: number;
     internalName: string;
     keywords: string[];
+    orderType: string;
+    orderVisible: boolean;
+    rank?: number;
+    tradable: boolean;
   } {
     return {
       ...order,
@@ -214,6 +218,10 @@
       count: ownedCountForMarketOrder(order, parsedItems, wfmItems),
       internalName: order.itemUrlName || "",
       keywords: [order.orderType || "", order.visible ? "visible" : "hidden"],
+      orderType: order.orderType || "",
+      orderVisible: Boolean(order.visible),
+      ...(typeof order.rank === "number" ? { rank: order.rank } : {}),
+      tradable: true,
     };
   }
 
@@ -354,7 +362,36 @@
     amount: number;
     internalName: string;
     keywords: string[];
+    polarity: string;
+    rerolls: number | null;
+    masteryReq?: number;
+    rank?: number;
+    orderVisible: boolean;
+    isDirectSell: boolean;
+    rivenStats: string[];
+    rivenStatEntries: Array<{
+      name: string;
+      localizedName: string;
+      value: number;
+      positive: boolean;
+    }>;
+    rivenHasNegative: boolean;
+    platinum: number | null;
   } {
+    const rivenStatEntries = Array.isArray(contract.stats)
+      ? contract.stats.flatMap((stat) => {
+          const name = attributeKeyword(stat);
+          if (!name || typeof stat.value !== "number" || !Number.isFinite(stat.value)) return [];
+          return [
+            {
+              name,
+              localizedName: rivenNameLabel(name, $rivenStatNames),
+              value: stat.value,
+              positive: stat.positive !== false,
+            },
+          ];
+        })
+      : [];
     const statKeywords = Array.isArray(contract.stats)
       ? contract.stats
           .map(attributeKeyword)
@@ -373,6 +410,18 @@
         contract.polarity || "",
         ...statKeywords,
       ].filter(Boolean),
+      polarity: contract.polarity || "",
+      rerolls: typeof contract.rerolls === "number" ? contract.rerolls : null,
+      ...(typeof contract.masteryLevel === "number" ? { masteryReq: contract.masteryLevel } : {}),
+      ...(typeof contract.modRank === "number" ? { rank: contract.modRank } : {}),
+      orderVisible: Boolean(contract.visible),
+      isDirectSell: Boolean(contract.isDirectSell),
+      rivenStats: statKeywords,
+      rivenStatEntries,
+      rivenHasNegative: Array.isArray(contract.stats)
+        ? contract.stats.some((stat) => stat.positive === false)
+        : false,
+      platinum: contract.buyoutPlatinum ?? contract.platinum ?? null,
     };
   }
 

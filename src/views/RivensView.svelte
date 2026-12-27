@@ -111,19 +111,51 @@
     rerolls: number;
     grade: string;
     attrGradeRank: number | null;
+    rivenType: string;
+    polarity: string;
+    masteryReq: number;
+    rank: number;
+    maxRank: number;
+    rivenStats: string[];
+    rivenStatEntries: Array<{
+      name: string;
+      localizedName: string;
+      value: number;
+      positive: boolean;
+    }>;
+    rivenHasNegative: boolean;
+    rivenAttrGrade: string;
+    orderPlaced: boolean;
+    platinum: number | null;
   } {
+    const listing = listingByRiven.get(riven.itemId);
+    const statEntries = riven.stats.map((stat) => ({
+      name: stat.name,
+      localizedName: rivenNameLabel(stat.name, $rivenStatNames),
+      value: stat.displayValue,
+      positive: stat.positive,
+    }));
+    const statLabels = statEntries.flatMap((entry) => [entry.name, entry.localizedName]);
     return {
       name: riven.weaponName,
       displayName: rivenWeaponLabel(riven, $itemDb),
       // rivenName makes the generated suffix searchable ("satidra", "croni").
-      keywords: [
-        riven.rivenName,
-        ...riven.stats.flatMap((stat) => [stat.name, rivenNameLabel(stat.name, $rivenStatNames)]),
-      ],
+      keywords: [riven.rivenName, ...statLabels],
       disposition: riven.disposition,
       rerolls: riven.rerolls,
       grade: riven.overallGrade,
       attrGradeRank: RIVEN_ATTR_GRADE_ORDER[riven.attributeGrade] ?? null,
+      rivenType: riven.rivenType,
+      polarity: riven.polarity ?? "",
+      masteryReq: riven.masteryReq,
+      rank: riven.currentRank,
+      maxRank: riven.maxRank,
+      rivenStats: statLabels,
+      rivenStatEntries: statEntries,
+      rivenHasNegative: riven.stats.some((stat) => !stat.positive),
+      rivenAttrGrade: riven.attributeGrade,
+      orderPlaced: Boolean(listing),
+      platinum: listing ? listingPlatinum(listing) : null,
     };
   }
 

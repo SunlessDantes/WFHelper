@@ -231,9 +231,20 @@
     name: string;
     displayName?: string;
     category: string;
+    itemType?: string;
+    productCategory?: string;
+    dbCategory?: string;
+    incarnon?: boolean;
+    beam?: boolean;
+    speargun?: boolean;
+    glaive?: boolean;
+    exalted?: boolean;
     keywords: string[];
     count: number | null;
     time: number | null;
+    buildPrice: number;
+    description: string;
+    masteryReq: number;
     isPrime: boolean;
     status: MasteryStatus | "unknown";
     vaulted: boolean;
@@ -242,16 +253,33 @@
     subsumed: boolean | undefined;
   } {
     const db = row.e.productUniqueName ? $itemDb[row.e.productUniqueName] : null;
+    const isExalted =
+      db?.exalted === true || (typeof db?.type === "string" && /exalted/i.test(db.type));
     return {
       name: row.e.name,
       ...(row.e.displayName ? { displayName: row.e.displayName } : {}),
       category: row.e.category,
+      ...(typeof db?.type === "string" && db.type.length > 0 ? { itemType: db.type } : {}),
+      ...(typeof db?.productCategory === "string" && db.productCategory.length > 0
+        ? { productCategory: db.productCategory }
+        : {}),
+      ...(typeof db?.category === "string" && db.category.length > 0
+        ? { dbCategory: db.category }
+        : {}),
+      ...(db?.incarnon ? { incarnon: true } : {}),
+      ...(db?.beam ? { beam: true } : {}),
+      ...(db?.speargun ? { speargun: true } : {}),
+      ...(db?.glaive ? { glaive: true } : {}),
+      ...(isExalted ? { exalted: true } : {}),
       keywords: materialKeywords(row.e.productUniqueName),
       count: row.e.source === "blueprint" ? row.e.count : null,
       time:
         row.e.source === "building" && row.e.endDate
           ? Math.max(row.e.endDate.getTime() - nowMs, 0)
           : null,
+      buildPrice: row.e.buildPrice,
+      description: typeof db?.description === "string" ? db.description : "",
+      masteryReq: typeof db?.masteryReq === "number" ? db.masteryReq : 0,
       isPrime: db?.isPrime === true || /\bprime\b/i.test(row.e.name),
       status: masteryStateFor(row.e),
       vaulted: db?.vaulted === true,

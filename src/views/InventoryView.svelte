@@ -133,7 +133,18 @@
     showUnownedInventory,
   } from "../stores/preferences.js";
   import { activeItem, activeRelic } from "../stores/modals.js";
-  import { inventorySafetyContext, inventorySafetyVerdicts } from "../stores/inventorySafety.js";
+  import {
+    inventorySafetyContext,
+    inventorySafetyVerdicts,
+    verdictFor,
+  } from "../stores/inventorySafety.js";
+  import { equippedOnByMod } from "../stores/equippedOn.js";
+  import { archonShardsBySuit } from "../stores/archonShards.js";
+  import {
+    SHARED_ITEM_SEARCH_ADAPTER,
+    enrichInventoryItemsForSearch,
+  } from "../lib/searchAdapters.js";
+  import { hasStructuredSearchSyntax } from "../lib/searchQuery.js";
   import {
     bulkSellOpen,
     clearSelection,
@@ -668,7 +679,20 @@
     $inventorySafetyVerdicts,
   );
   $: effectiveFilters = effectiveInventoryFilters($inventoryFilters, $showUnownedInventory);
-  $: sortedTabItems = applySharedFiltersAndSort(masteredTabItems, effectiveFilters);
+  $: queryReadyTabItems = hasStructuredSearchSyntax(
+    effectiveFilters.search,
+    SHARED_ITEM_SEARCH_ADAPTER.knownKeys,
+  )
+    ? enrichInventoryItemsForSearch(
+        masteredTabItems,
+        $itemDb,
+        $equippedOnByMod,
+        $archonShardsBySuit,
+        $inventorySafetyVerdicts,
+        verdictFor,
+      )
+    : masteredTabItems;
+  $: sortedTabItems = applySharedFiltersAndSort(queryReadyTabItems, effectiveFilters);
   $: filtered =
     filter === "full_sets" && hiddenSetCategories.length > 0
       ? sortedTabItems.filter((item) => enabledSetCategories.has(setCategoryFor(item, $itemDb)))

@@ -200,6 +200,9 @@ interface ItemEntry extends MarketAcquisition {
   vaulted: boolean;
   exalted?: boolean;
   incarnon?: true;
+  beam?: true;
+  speargun?: true;
+  glaive?: true;
   excludeFromCodex?: true;
   description: string;
   /** `/Lotus/Language/...` key `name` was resolved from, for game-language lookup. */
@@ -371,6 +374,16 @@ function loadPublicExportPlus(): number {
             ? "Relic"
             : category;
 
+        const resolvedDescription = resolveName(item.description) || "";
+        const compatTags = Array.isArray(item.compatibilityTags) ? item.compatibilityTags : [];
+        const isBeam =
+          item.trigger === "HELD" || item.gunType === "GT_BEAM" || compatTags.includes("BEAM");
+        const isGlaive = compatTags.includes("GLAIVES_STANCE");
+        const isSpeargun =
+          item.productCategory === "LongGuns" &&
+          (/spear|CrpBEFerrox|PrimeAfentis|PrimeScourge/i.test(uniqueName) ||
+            /\bspeargun\b/i.test(resolvedDescription));
+
         itemsByUniqueName[uniqueName] = {
           name: resolvedName,
           ...(!sourceName || recipeNameIsFallback ? { nameIsFallback: true as const } : {}),
@@ -382,8 +395,11 @@ function loadPublicExportPlus(): number {
           masteryReq: item.masteryReq || 0,
           tradable: normalizeOptionalBoolean(item.tradable),
           vaulted: item.vaulted || false,
+          ...(isBeam ? { beam: true as const } : {}),
+          ...(isSpeargun ? { speargun: true as const } : {}),
+          ...(isGlaive ? { glaive: true as const } : {}),
           ...(item.excludeFromCodex === true ? { excludeFromCodex: true as const } : {}),
-          description: resolveName(item.description) || "",
+          description: resolvedDescription,
           productCategory: item.productCategory || null,
           ducats: pepDucats,
           _source: "pep",
@@ -1368,6 +1384,9 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
       vaulted: item.vaulted || false,
       exalted: item.exalted || false,
       ...(item.incarnon ? { incarnon: true as const } : {}),
+      ...(item.beam ? { beam: true as const } : {}),
+      ...(item.speargun ? { speargun: true as const } : {}),
+      ...(item.glaive ? { glaive: true as const } : {}),
       ...(item.excludeFromCodex ? { excludeFromCodex: true as const } : {}),
       masterable: typeof item.masterable === "boolean" ? item.masterable : undefined,
       type: item.type || "",

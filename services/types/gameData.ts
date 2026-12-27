@@ -17,6 +17,10 @@ export interface PepExportItem {
   category?: string;
   /** Sentinels only: the weapon the sentinel ships with. */
   defaultWeapon?: string;
+  /** Weapons only: firing trigger (e.g. "HELD"), modular gunType (e.g. "GT_BEAM"), compatibility tags. */
+  trigger?: string;
+  gunType?: string;
+  compatibilityTags?: string[];
 }
 
 interface RecipeIngredient {
@@ -71,6 +75,9 @@ export interface RendererItemEntry {
   vaulted: boolean;
   exalted?: boolean;
   incarnon?: true;
+  beam?: true;
+  speargun?: true;
+  glaive?: true;
   excludeFromCodex?: true;
   masterable?: boolean;
   type: string;

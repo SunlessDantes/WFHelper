@@ -44,6 +44,9 @@ import { gameRefKey } from "./marketNaming.js";
 
 export { parseFoundry, parseResources } from "./inventory/foundryResources.js";
 
+const GILDED_FEATURE_MASK = 8;
+const INCARNON_GENESIS_FEATURE_MASK = 512;
+
 export function parseInventory(
   data: RawInventoryData,
   itemDb: Record<string, ItemDbEntry>,
@@ -171,6 +174,14 @@ export function parseInventory(
     });
 
     const rawXp = Number(entry.XP || 0);
+    const rawForma = Number(entry.Polarized);
+    const formaCount = Number.isFinite(rawForma) && rawForma > 0 ? Math.floor(rawForma) : 0;
+    const rawFeatures = Number(entry.Features);
+    const incarnonInstalled =
+      Number.isFinite(rawFeatures) &&
+      (Math.floor(rawFeatures) & INCARNON_GENESIS_FEATURE_MASK) !== 0;
+    const gilded =
+      Number.isFinite(rawFeatures) && (Math.floor(rawFeatures) & GILDED_FEATURE_MASK) !== 0;
     if (
       !accountBound &&
       group === "equipment" &&
@@ -216,6 +227,9 @@ export function parseInventory(
     if (inferredEquipped !== undefined) nextItem.equipped = inferredEquipped;
     if (inferredEquipped === true) nextItem.equippedCount = amount;
     if (equippedIn.length > 0) nextItem.equippedIn = equippedIn;
+    if (formaCount > 0) nextItem.formaCount = formaCount;
+    if (incarnonInstalled) nextItem.incarnonInstalled = true;
+    if (gilded) nextItem.gilded = true;
 
     const existing = itemMap.get(instanceKey);
     if (!existing) {
@@ -243,6 +257,11 @@ export function parseInventory(
     if (mergedEquippedIn) {
       existing.equippedIn = mergedEquippedIn;
     }
+    if (nextItem.formaCount) {
+      existing.formaCount = Math.max(existing.formaCount || 0, nextItem.formaCount);
+    }
+    if (nextItem.incarnonInstalled) existing.incarnonInstalled = true;
+    if (nextItem.gilded) existing.gilded = true;
     existing.inventoryGroup = preferGroup(
       existing.inventoryGroup,
       nextItem.inventoryGroup || "misc",
