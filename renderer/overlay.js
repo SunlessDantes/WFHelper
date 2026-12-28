@@ -1092,6 +1092,10 @@ document.addEventListener("DOMContentLoaded", () => {
       window.overlay.moveBy(dx, dy);
       markOverlayMoved();
     },
+    resizeBy: (edge, dx, dy) => {
+      window.overlay.resizeBy(edge, dx, dy);
+      markOverlayMoved();
+    },
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {

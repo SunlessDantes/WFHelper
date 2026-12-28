@@ -157,7 +157,63 @@ export function moveWindowBy(win: MovableWindow, dx: number, dy: number): void {
   win.setPosition(x + dx, y + dy, false);
 }
 
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+interface RectBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes resized window bounds for an edge/corner drag while pinning the
+ * opposite edge when clamping at `minWidth` / `minHeight`.
+ */
+export function computeResizedBounds(
+  bounds: RectBounds,
+  edge: ResizeEdge,
+  dx: number,
+  dy: number,
+  minWidth: number,
+  minHeight: number,
+): RectBounds {
+  let width = bounds.width;
+  let height = bounds.height;
+  const fromWest = edge.includes("w");
+  const fromEast = edge.includes("e");
+  const fromNorth = edge.includes("n");
+  const fromSouth = edge.includes("s");
+
+  if (fromEast) width += dx;
+  if (fromWest) width -= dx;
+  if (fromSouth) height += dy;
+  if (fromNorth) height -= dy;
+
+  width = Math.max(minWidth, Math.round(width));
+  height = Math.max(minHeight, Math.round(height));
+
+  const x = fromWest ? bounds.x + (bounds.width - width) : bounds.x;
+  const y = fromNorth ? bounds.y + (bounds.height - height) : bounds.y;
+  return { x, y, width, height };
+}
+
+function clampResizedToArea(
+  original: RectBounds,
+  candidate: RectBounds,
+  edge: ResizeEdge,
+  maxWidth: number,
+  maxHeight: number,
+): RectBounds {
+  const width = Math.min(candidate.width, maxWidth);
+  const height = Math.min(candidate.height, maxHeight);
+  const x = edge.includes("w") ? original.x + (original.width - width) : candidate.x;
+  const y = edge.includes("n") ? original.y + (original.height - height) : candidate.y;
+  return { x, y, width, height };
+}
+
 const layerMovers = new Map<number, (dx: number, dy: number) => void>();
+const overlayResizers = new Map<number, (edge: ResizeEdge, dx: number, dy: number) => void>();
 
 /** A layer surface has no window position to write, so its controller re-anchors instead. */
 export function moveOverlayWindowBy(
@@ -171,6 +227,17 @@ export function moveOverlayWindowBy(
     return;
   }
   moveWindowBy(win, dx, dy);
+}
+
+/** Resizes an overlay through its controller (layer-shell or windowed bounds). */
+export function resizeOverlayWindowBy(
+  win: { webContents?: { id: number } },
+  edge: ResizeEdge,
+  dx: number,
+  dy: number,
+): void {
+  const resizer = win.webContents ? overlayResizers.get(win.webContents.id) : undefined;
+  if (resizer) resizer(edge, dx, dy);
 }
 
 export function createOverlayWindowBoundsChangeHandler(
@@ -240,6 +307,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
   let overlayAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
   let overlayAutoHideAt = 0;
   let suppressMoveSave = false;
+  let suppressMoveSaveTimer: ReturnType<typeof setTimeout> | null = null;
   // Windows delivers resize events after setBounds returns, so a timer-based suppression
   // races them.
   let selfRequestedSizes: Array<{ width: number; height: number }> = [];
@@ -453,6 +521,71 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     layer?.applyGeometry();
   }
 
+  function scheduleClearSuppressMoveSave(): void {
+    if (suppressMoveSaveTimer) clearTimeout(suppressMoveSaveTimer);
+    // X11/XWayland delivers configure/resize events asynchronously after setBounds returns.
+    const delayMs = platform === "linux" ? 150 : 0;
+    suppressMoveSaveTimer = setTimeout(() => {
+      suppressMoveSaveTimer = null;
+      suppressMoveSave = false;
+    }, delayMs);
+  }
+
+  function resizeOverlayBy(edge: ResizeEdge, dx: number, dy: number): void {
+    if (isLayerMode()) {
+      if (!windowStateKey || !onWindowBoundsChanged) return;
+      const bounds = getOverlayBoundsForActiveDisplay(lastOverlayAnchorMeta);
+      const display = displayMatchingBounds(bounds) || getDisplayForOverlay(lastOverlayAnchorMeta);
+      const area = display?.workArea;
+      const maxAllowedWidth = area
+        ? Math.max(minWindowWidth, area.width - OVERLAY_WINDOW_BOUNDS.horizontalMargin * 2)
+        : Number.POSITIVE_INFINITY;
+      const maxAllowedHeight = area
+        ? Math.max(minWindowHeight, area.height - 20)
+        : Number.POSITIVE_INFINITY;
+      const raw = computeResizedBounds(bounds, edge, dx, dy, resizeMinWidth, resizeMinHeight);
+      const next = clampResizedToArea(bounds, raw, edge, maxAllowedWidth, maxAllowedHeight);
+      const displayId = display ? String(display.id) : null;
+      onWindowBoundsChanged(windowStateKey, {
+        x: next.x,
+        y: next.y,
+        width: next.width / bounds.zoomFactor,
+        height: next.height / bounds.zoomFactor,
+        ...(displayId ? { displayId } : {}),
+      });
+      layer?.applyGeometry();
+      return;
+    }
+
+    const overlayWindow = readOverlayWindow();
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    const current = overlayWindow.getBounds();
+    const display = displayMatchingBounds(current) || getDisplayForOverlay(lastOverlayAnchorMeta);
+    const zoom = computeOverlayZoomFactor(display);
+    const area = display?.workArea;
+    const maxAllowedWidth = area
+      ? Math.max(minWindowWidth, area.width - OVERLAY_WINDOW_BOUNDS.horizontalMargin * 2)
+      : Number.POSITIVE_INFINITY;
+    const maxAllowedHeight = area
+      ? Math.max(minWindowHeight, area.height - 20)
+      : Number.POSITIVE_INFINITY;
+    const raw = computeResizedBounds(current, edge, dx, dy, resizeMinWidth, resizeMinHeight);
+    const next = clampResizedToArea(current, raw, edge, maxAllowedWidth, maxAllowedHeight);
+    suppressMoveSave = true;
+    setSelfRequestedBounds(overlayWindow, next);
+    scheduleClearSuppressMoveSave();
+    if (windowStateKey && onWindowBoundsChanged) {
+      const displayId = display ? String(display.id) : null;
+      onWindowBoundsChanged(windowStateKey, {
+        x: next.x,
+        y: next.y,
+        width: next.width / zoom,
+        height: next.height / zoom,
+        ...(displayId ? { displayId } : {}),
+      });
+    }
+  }
+
   function setSelfRequestedBounds(
     overlayWindow: import("electron").BrowserWindow,
     rect: { x: number; y: number; width: number; height: number },
@@ -480,9 +613,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     suppressMoveSave = true;
     setSelfRequestedBounds(overlayWindow, rect);
     overlayWindow.webContents.setZoomFactor(zoomFactor);
-    setTimeout(() => {
-      suppressMoveSave = false;
-    }, 0);
+    scheduleClearSuppressMoveSave();
   }
 
   function flushPendingBoundsSave(overlayWindow: import("electron").BrowserWindow): void {
@@ -545,10 +676,16 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     if (!windowStateKey || !onWindowBoundsChanged) return;
     if (suppressMoveSave || overlayWindow.isDestroyed()) return;
     if (!readInteractiveMode() && !persistBoundsWhenPassive) return;
+    // Ignore early pre-ready X11/XWayland configure events after rebuildForInteractive.
+    if (saveSize && platform === "linux" && !rendererReady) return;
     const bounds = overlayWindow.getBounds();
     const display = displayMatchingBounds(bounds);
     const displayId = display ? String(display.id) : null;
-    const zoom = saveSize ? overlayWindow.webContents.getZoomFactor() : 1;
+    // Use the expected display zoom instead of webContents.getZoomFactor(), which can still be 1
+    // right after creating/rebuilding a window and would otherwise inflate saved dimensions.
+    const zoom = saveSize
+      ? computeOverlayZoomFactor(display || getDisplayForOverlay(lastOverlayAnchorMeta))
+      : 1;
     onWindowBoundsChanged(windowStateKey, {
       x: bounds.x,
       y: bounds.y,
@@ -687,9 +824,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     if (!freshWindow || freshWindow.isDestroyed()) return;
     suppressMoveSave = true;
     setSelfRequestedBounds(freshWindow, bounds);
-    setTimeout(() => {
-      suppressMoveSave = false;
-    }, 0);
+    scheduleClearSuppressMoveSave();
     for (const [channel, payload] of replay) sendOverlayEvent(channel, payload);
     if (autoHideWasPending) scheduleOverlayAutoHide(lastAutoHideDelayMs);
   }
@@ -845,10 +980,10 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     layer?.hide();
     layer = nextLayer;
     layer?.attach(createdWindow, initialBounds.width, initialBounds.height);
+    const senderId = createdWindow.webContents.id;
+    overlayResizers.set(senderId, resizeOverlayBy);
     if (nextLayer) {
-      const senderId = createdWindow.webContents.id;
       layerMovers.set(senderId, moveLayerOverlayBy);
-      createdWindow.once("closed", () => layerMovers.delete(senderId));
     }
 
     rendererReady = false;
@@ -898,9 +1033,16 @@ export function createOverlayWindowsController(options: OverlayWindowsController
       // The interactive rebuild destroys and recreates within one tick, so a late
       // event must not tear down the replacement.
       if (readOverlayWindow() !== createdWindow) return;
+      overlayResizers.delete(createdWindow.webContents.id);
+      layerMovers.delete(createdWindow.webContents.id);
       layer?.hide();
       layer = null;
       clearOverlayAutoHideTimer();
+      if (suppressMoveSaveTimer) {
+        clearTimeout(suppressMoveSaveTimer);
+        suppressMoveSaveTimer = null;
+      }
+      suppressMoveSave = false;
       if (moveSaveTimer) {
         clearTimeout(moveSaveTimer);
         moveSaveTimer = null;

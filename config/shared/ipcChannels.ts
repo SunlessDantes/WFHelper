@@ -164,6 +164,7 @@ export const OVERLAY_MESSAGES = "overlay-messages";
 export const OVERLAY_INTERACTION_MODE = "overlay-interaction-mode";
 export const OVERLAY_CONTENT_VISIBLE = "overlay-content-visible";
 export const OVERLAY_DRAG_MOVE = "overlay-drag-move";
+export const OVERLAY_RESIZE = "overlay-resize";
 export const OVERLAY_READY = "overlay-ready";
 
 export const OVERLAY_CLOSE = "overlay-close";

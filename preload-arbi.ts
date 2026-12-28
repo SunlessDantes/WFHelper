@@ -8,6 +8,7 @@ import {
   ARBI_SUMMARY_OPEN_DETAILS,
   ARBI_SUMMARY_READY,
   OVERLAY_DRAG_MOVE,
+  OVERLAY_RESIZE,
   OVERLAY_GET_MESSAGES,
   OVERLAY_GET_THEME_VARS,
   OVERLAY_MESSAGES,
@@ -27,6 +28,8 @@ contextBridge.exposeInMainWorld("arbiSummary", {
   close: () => ipcRenderer.send(ARBI_SUMMARY_CLOSE),
   openDetails: (runId: string) => ipcRenderer.send(ARBI_SUMMARY_OPEN_DETAILS, runId),
   moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  resizeBy: (edge: string, dx: number, dy: number) =>
+    ipcRenderer.send(OVERLAY_RESIZE, { edge, dx, dy }),
   getThemeVars: () => ipcRenderer.invoke(OVERLAY_GET_THEME_VARS),
   getMessages: () => ipcRenderer.invoke(OVERLAY_GET_MESSAGES),
   onData: (cb: (payload: unknown) => void) =>

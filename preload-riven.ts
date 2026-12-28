@@ -30,6 +30,7 @@ import {
   OVERLAY_MESSAGES,
   OVERLAY_GET_DRAG_HINT,
   OVERLAY_DRAG_MOVE,
+  OVERLAY_RESIZE,
   OVERLAY_READY,
 } from "./config/shared/ipcChannels";
 
@@ -47,6 +48,8 @@ contextBridge.exposeInMainWorld("rivenOverlay", {
   setSimilarAuctions: (shown: boolean) => ipcRenderer.invoke(RIVEN_SET_SIMILAR_AUCTIONS, shown),
   requestRescan: () => ipcRenderer.send(RIVEN_RESCAN_REQUEST),
   moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  resizeBy: (edge: string, dx: number, dy: number) =>
+    ipcRenderer.send(OVERLAY_RESIZE, { edge, dx, dy }),
   ready: () => ipcRenderer.send(OVERLAY_READY),
   getDragHint: () => ipcRenderer.invoke(OVERLAY_GET_DRAG_HINT),
   onSessionStart: (cb: (weapon: string, kuvaPerRoll: number) => void) =>

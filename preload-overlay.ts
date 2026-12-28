@@ -19,6 +19,7 @@ import {
   OVERLAY_THEME_VARS,
   OVERLAY_INTERACTION_MODE,
   OVERLAY_DRAG_MOVE,
+  OVERLAY_RESIZE,
   OVERLAY_READY,
 } from "./config/shared/ipcChannels";
 
@@ -35,6 +36,8 @@ contextBridge.exposeInMainWorld("overlay", {
   getMessages: () => ipcRenderer.invoke(OVERLAY_GET_MESSAGES),
   getDragHint: () => ipcRenderer.invoke(OVERLAY_GET_DRAG_HINT),
   moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  resizeBy: (edge: string, dx: number, dy: number) =>
+    ipcRenderer.send(OVERLAY_RESIZE, { edge, dx, dy }),
   ready: () => ipcRenderer.send(OVERLAY_READY),
   reportContentHeight: (height: number) => ipcRenderer.send(RELIC_REWARD_CONTENT_HEIGHT, height),
   reportPresentation: (presentation: RewardPresentation) =>

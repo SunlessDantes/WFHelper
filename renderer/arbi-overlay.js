@@ -160,6 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.installOverlayDrag({
     isInteractive: () => !preview,
     moveBy: (dx, dy) => window.arbiSummary.moveBy(dx, dy),
+    resizeBy: (edge, dx, dy) => window.arbiSummary.resizeBy(edge, dx, dy),
   });
 
   window.arbiSummary.onData(onSummaryData);

@@ -938,6 +938,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.installOverlayDrag({
     isInteractive: () => _overlayInteractiveMode && !layoutEditor?.isEditing(),
     moveBy: (dx, dy) => window.rivenOverlay.moveBy(dx, dy),
+    resizeBy: (edge, dx, dy) => window.rivenOverlay.resizeBy(edge, dx, dy),
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {

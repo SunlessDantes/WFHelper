@@ -12,7 +12,7 @@ import { overlayMessages, setOverlayLocale } from "./overlayI18n";
 import { createTray, destroyTray, isTrayActive } from "./trayIpc";
 import { disposeAppHotkeys, overlayHotkeyBackend } from "./hotkeyRegistry";
 import { createOverlaySettingsController } from "./overlay/settings";
-import { moveOverlayWindowBy } from "./overlay/windows";
+import { moveOverlayWindowBy, resizeOverlayWindowBy, type ResizeEdge } from "./overlay/windows";
 import { broadcastToRenderers } from "./popoutIpc";
 import { bountyJobTitle } from "../services/worldLabels";
 import { returnFocusToWarframe } from "./overlay/zOrder";
@@ -65,6 +65,7 @@ import {
   BOUNTY_ALERTS_UPDATED,
   OVERLAY_THEME_UPDATED,
   OVERLAY_DRAG_MOVE,
+  OVERLAY_RESIZE,
   OVERLAY_READY,
   OVERLAY_PLACEMENT_LAYOUT,
   OVERLAY_SAVE_PLACEMENT,
@@ -379,6 +380,31 @@ function moveInteractiveOverlayWindow(sender: WebContents, rawDelta: unknown): v
   moveOverlayWindowBy(win, dx, dy);
 }
 
+const VALID_RESIZE_EDGES = new Set<ResizeEdge>(["n", "s", "e", "w", "ne", "nw", "se", "sw"]);
+
+function resizeInteractiveOverlayWindow(sender: WebContents, rawPayload: unknown): void {
+  const win = BrowserWindow.fromWebContents(sender);
+  if (!win || win.isDestroyed()) return;
+
+  const dragBlocked = isRivenOverlayWindow(win)
+    ? !rivenOverlayIpc.isRivenInteractiveMode()
+    : arbiOverlayIpc.isArbiSummaryWindow(win)
+      ? false
+      : !ctx.overlayInteractiveMode;
+  if (dragBlocked) return;
+
+  const payload = asRecord(rawPayload) ?? {};
+  const edge = payload.edge;
+  if (typeof edge !== "string" || !VALID_RESIZE_EDGES.has(edge as ResizeEdge)) return;
+  const dx = Math.round(Number(payload.dx));
+  const dy = Math.round(Number(payload.dy));
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if (Math.abs(dx) > 1000 || Math.abs(dy) > 1000) return;
+  if (dx === 0 && dy === 0) return;
+
+  resizeOverlayWindowBy(win, edge as ResizeEdge, dx, dy);
+}
+
 function register(): void {
   sharedRivenSimilarAuctions = ctx.overlaySettings.rivenSimilarAuctionsShown !== false;
   if (process.platform === "win32") {
@@ -452,6 +478,10 @@ function register(): void {
 
   onAuthorized(OVERLAY_DRAG_MOVE, assertOverlayRendererSender, (event, rawDelta: unknown) => {
     moveInteractiveOverlayWindow(event.sender, rawDelta);
+  });
+
+  onAuthorized(OVERLAY_RESIZE, assertOverlayRendererSender, (event, rawPayload: unknown) => {
+    resizeInteractiveOverlayWindow(event.sender, rawPayload);
   });
 
   onAuthorized(OVERLAY_READY, assertOverlayRendererSender, (event) => {
