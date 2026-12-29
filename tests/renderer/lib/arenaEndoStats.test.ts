@@ -34,8 +34,6 @@ function makeRun(id: string, overrides: Partial<ArenaEndoRunRecord> = {}): Arena
       totalChamps: 32,
       zuraCount: 3,
       subSpawns: { hyekkas: 0, drones: 0, decoys: 0, turrets: 0 },
-      optimalWaveCount: 4,
-      waveEfficiencyDelta: 0,
       prekillCandidate: false,
       minBuggedKills: 0,
       highAddBugRisk: false,
@@ -149,7 +147,6 @@ describe("arenaEndoStats", () => {
       avgDurationSec: 90,
       avgEndo: 2500,
       avgEndoPerMin: 2000,
-      avgWaveEfficiencyDelta: 0,
     });
   });
 
@@ -162,6 +159,9 @@ describe("arenaEndoStats", () => {
     expect(detectCreditCacheDrop(18000)).toBe(true);
     expect(detectCreditCacheDrop(28800)).toBe(true);
     expect(detectCreditCacheDrop(36000)).toBe(true);
+    expect(detectCreditCacheDrop(23800)).toBe(true);
+    expect(detectCreditCacheDrop(47600)).toBe(true);
+    expect(detectCreditCacheDrop(37600)).toBe(false);
     expect(detectCreditCacheDrop(undefined)).toBeNull();
     expect(detectCreditCacheDrop(0)).toBeNull();
   });
@@ -175,10 +175,8 @@ describe("arenaEndoStats", () => {
       startSec: index * 10,
       champCount: archetypes.length,
       archetypes,
-      firstMonitoredTicking: 0,
       estDeathSec: null,
       ttkSec: null,
-      disrupted: false,
     });
 
     const noReaveSkana = {

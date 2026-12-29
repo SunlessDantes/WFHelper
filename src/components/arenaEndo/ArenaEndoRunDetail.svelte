@@ -7,6 +7,7 @@
     formatArenaEndoNode,
     type ArenaEndoModifier,
     type ArenaEndoRunRecord,
+    type ArenaEndoWave,
   } from "../../../config/shared/arenaEndoTypes.js";
   import { formatDateTime } from "../../lib/dateFormat.js";
   import {
@@ -67,6 +68,28 @@
   const benchmark = $derived(arenaEndoBenchmark(run, allRuns));
   const expectedEndo = $derived(estimateHostExpectedEndo(run));
   const displayModifier = $derived(effectiveArenaEndoModifier(run));
+  const nidusMelee = $derived.by(() => {
+    const audit = run.loadoutAudit;
+    if (!audit) return "—";
+    if (audit.frameMelees?.nidus) return audit.frameMelees.nidus;
+    if (audit.frameWeapons?.prismaSkana?.startsWith("Nidus")) return "Prisma Skana";
+    if (audit.frameWeapons?.akariusRipkas?.startsWith("Nidus")) return "Ripkas";
+    return "—";
+  });
+  const khoraMelee = $derived.by(() => {
+    const audit = run.loadoutAudit;
+    if (!audit) return "—";
+    if (audit.frameMelees?.khora) return audit.frameMelees.khora;
+    if (audit.frameWeapons?.prismaSkana?.startsWith("Khora")) return "Prisma Skana";
+    if (audit.khoraHasRipkas || audit.frameWeapons?.akariusRipkas?.startsWith("Khora")) {
+      return "Ripkas";
+    }
+    return "—";
+  });
+
+  function isPrekillWave(wave: ArenaEndoWave): boolean {
+    return Boolean(run.spawns?.prekillCandidate && wave.index === 1);
+  }
   const modDropBoosterIcon = $derived(
     $itemDb["/Lotus/Types/StoreItems/Boosters/ModDropChanceBoosterStoreItem"]?.imageUrl ??
       $itemDb["/Lotus/Types/Boosters/ModDropChanceBooster"]?.imageUrl ??
@@ -331,14 +354,13 @@
         <span class="font-display text-sm font-semibold leading-none text-text-primary">
           {expectedEndo ? `≈${expectedEndo.expected.toLocaleString($locale)}` : "—"}
         </span>
-        {#if expectedEndo}
-          <span class="text-[0.6rem] leading-none text-text-muted">
-            {expectedEndo.low.toLocaleString($locale)}–{expectedEndo.high.toLocaleString($locale)}
-            {#if expectedEndo.deltaPct !== null}
-              <span class="ml-0.5 {expectedEndo.deltaPct >= 0 ? 'text-success' : 'text-danger'}">
-                {expectedEndo.deltaPct >= 0 ? "+" : ""}{expectedEndo.deltaPct}%
-              </span>
-            {/if}
+        {#if expectedEndo && expectedEndo.deltaPct !== null}
+          <span
+            class="text-[0.6rem] leading-none {expectedEndo.deltaPct >= 0
+              ? 'text-success'
+              : 'text-danger'}"
+          >
+            {expectedEndo.deltaPct >= 0 ? "+" : ""}{expectedEndo.deltaPct}%
           </span>
         {/if}
       </div>
@@ -507,20 +529,9 @@
               ),
             })}
           </span>
-          {#if run.spawns.optimalWaveCount > 0}
-            <span
-              class="rounded border px-1.5 py-0.5 {run.spawns.waveEfficiencyDelta <= 0
-                ? 'border-success/40 bg-success/10 text-success'
-                : 'border-warning/40 bg-warning/10 text-warning'}"
-            >
-              {$t("arenaEndo.waveEfficiency", {
-                actual: String(run.spawns.waves.length),
-                optimal: String(run.spawns.optimalWaveCount),
-                delta:
-                  run.spawns.waveEfficiencyDelta >= 0
-                    ? `+${run.spawns.waveEfficiencyDelta}`
-                    : String(run.spawns.waveEfficiencyDelta),
-              })}
+          {#if run.spawns.waves.length > 0}
+            <span class="rounded border border-border px-1.5 py-0.5 text-text-secondary">
+              {$t("arenaEndo.waveCount", { count: String(run.spawns.waves.length) })}
             </span>
           {/if}
           {#if run.spawns.prekillCandidate}
@@ -568,19 +579,15 @@
               <th class="px-2 py-1.5 text-center" title={$t("arenaEndo.killSpreadHint")}>
                 {$t("arenaEndo.col.killCleanliness")}
               </th>
-              <th class="px-2 py-1.5 text-right">Monitored</th>
               <th class="px-2 py-1.5">Archetypes</th>
             </tr>
           </thead>
           <tbody>
             {#each run.spawns.waves as wave (wave.index)}
-              <tr class="border-b border-border-subtle/50 {wave.disrupted ? 'bg-warning/10' : ''}">
-                <td class="px-2 py-1.5 font-semibold text-text-primary">
-                  W{wave.index}
-                  {#if wave.disrupted}
-                    <span class="ml-1 text-[0.65rem] text-warning">!</span>
-                  {/if}
-                </td>
+              <tr
+                class="border-b border-border-subtle/50 {isPrekillWave(wave) ? 'bg-info/10' : ''}"
+              >
+                <td class="px-2 py-1.5 font-semibold text-text-primary">W{wave.index}</td>
                 <td class="px-2 py-1.5 text-right font-mono text-text-secondary">
                   {(wave.startSec - run.t0).toFixed(1)}s
                 </td>
@@ -588,7 +595,7 @@
                   {wave.champCount}
                 </td>
                 <td class="px-2 py-1.5 text-right font-mono text-text-primary">
-                  {wave.ttkSec !== null ? `${wave.ttkSec.toFixed(1)}s` : "—"}
+                  {isPrekillWave(wave) || wave.ttkSec === null ? "—" : `${wave.ttkSec.toFixed(1)}s`}
                 </td>
                 <td class="px-2 py-1.5 text-right font-mono text-text-primary">
                   {wave.trueTtkSec != null ? `${wave.trueTtkSec.toFixed(2)}s` : "—"}
@@ -609,9 +616,6 @@
                       {$t("arenaEndo.killDelayed", { sec: wave.killSpreadSec.toFixed(2) })}
                     </span>
                   {/if}
-                </td>
-                <td class="px-2 py-1.5 text-right font-mono text-text-secondary">
-                  {wave.firstMonitoredTicking}
                 </td>
                 <td class="px-2 py-1.5 text-text-secondary">{wave.archetypes.join(", ")}</td>
               </tr>
@@ -646,20 +650,12 @@
           </strong>
         </span>
         <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
-          Prisma Skana:
-          <strong class="text-text-primary">
-            {run.loadoutAudit.hasPrismaSkana
-              ? `${$t("arenaEndo.yes")}${run.loadoutAudit.frameWeapons?.prismaSkana ? ` (${run.loadoutAudit.frameWeapons.prismaSkana})` : ""}`
-              : $t("arenaEndo.no")}
-          </strong>
+          Nidus:
+          <strong class="text-text-primary">{nidusMelee}</strong>
         </span>
         <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
-          Akarius + Ripkas:
-          <strong class="text-text-primary">
-            {run.loadoutAudit.hasAkariusRipkas
-              ? `${$t("arenaEndo.yes")}${run.loadoutAudit.frameWeapons?.akariusRipkas ? ` (${run.loadoutAudit.frameWeapons.akariusRipkas})` : ""}`
-              : $t("arenaEndo.no")}
-          </strong>
+          Khora:
+          <strong class="text-text-primary">{khoraMelee}</strong>
         </span>
         <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
           Reave:
@@ -809,7 +805,6 @@
           <li>{$t("arenaEndo.spawnsInfoTtk")}</li>
           <li>{$t("arenaEndo.spawnsInfoTrueTtk")}</li>
           <li>{$t("arenaEndo.spawnsInfoKill")}</li>
-          <li>{$t("arenaEndo.spawnsInfoDisrupted")}</li>
           <li>{$t("arenaEndo.spawnsInfoAddRisk")}</li>
         </ul>
         <div class="flex justify-end">
@@ -842,15 +837,134 @@
         <p
           class="m-0 rounded border border-border bg-bg-raised px-2.5 py-2 font-mono text-xs text-text-primary"
         >
-          E = dropChance × (R × 57.24 × 2.73 + D × 29.58 × 2.73 + Z × 57.24 × zuraMult) + rewardEV
+          E = ModBooster × (R × 57.24 × 2.73 + D × 29.58 × 2.73 + Z × 57.24 × zuraMult) +
+          Missionreward
         </p>
-        <ul class="m-0 flex flex-col gap-1.5 pl-4 text-xs leading-relaxed text-text-secondary">
-          <li>{$t("arenaEndo.expectedEndoInfoKills")}</li>
-          <li>{$t("arenaEndo.expectedEndoInfoLoot")}</li>
-          <li>{$t("arenaEndo.expectedEndoInfoParts")}</li>
-          <li>{$t("arenaEndo.expectedEndoInfoRoll")}</li>
-          <li>{$t("arenaEndo.expectedEndoInfoRange")}</li>
-        </ul>
+        <div class="flex flex-col gap-1 font-mono text-xs text-text-secondary">
+          <div>
+            <span class="text-text-primary">D</span> = {$t("arenaEndo.expectedEndoLegendD")}
+          </div>
+          <div>
+            <span class="text-text-primary">Z</span> = {$t("arenaEndo.expectedEndoLegendZ")}
+          </div>
+          <div>
+            <span class="text-text-primary">N</span> = {$t("arenaEndo.expectedEndoLegendN")}
+          </div>
+          <div><span class="text-text-primary">R</span> = N − D − Z</div>
+          <div>
+            <span class="text-text-primary">2.73</span> = 1 + 0.65 (Pilfering Strangledome) + 0.54 × 2
+            (Despoil)
+          </div>
+        </div>
+        <div class="flex flex-col gap-2.5 font-mono text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-28 shrink-0 text-right text-text-primary">zuraMult =</span>
+            <div class="flex items-stretch gap-2">
+              <svg
+                class="w-2.5 shrink-0 text-text-muted"
+                viewBox="0 0 10 40"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9 1 C4 1 5 18 1 20 C5 22 4 39 9 39"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <div class="flex flex-col gap-0.5 text-text-secondary">
+                <div>
+                  <span class="text-text-primary">2.19 (1 + 0.65 + 0.54)</span>; {$t(
+                    "arenaEndo.expectedEndoIfNoReave",
+                  )}
+                </div>
+                <div>
+                  <span class="text-text-primary">2.73</span>; {$t("arenaEndo.expectedEndoIfReave")}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="w-28 shrink-0 text-right text-text-primary">ModBooster =</span>
+            <div class="flex items-stretch gap-2">
+              <svg
+                class="w-2.5 shrink-0 text-text-muted"
+                viewBox="0 0 10 40"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9 1 C4 1 5 18 1 20 C5 22 4 39 9 39"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <div class="flex flex-col gap-0.5 text-text-secondary">
+                <div>
+                  <span class="text-text-primary">0.80</span>; {$t(
+                    "arenaEndo.expectedEndoIfBooster",
+                  )}
+                </div>
+                <div>
+                  <span class="text-text-primary">0.40</span>; {$t(
+                    "arenaEndo.expectedEndoIfNoBooster",
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="w-28 shrink-0 text-right text-text-primary">Missionreward =</span>
+            <div class="flex items-stretch gap-2">
+              <svg
+                class="w-2.5 shrink-0 text-text-muted"
+                viewBox="0 0 10 60"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9 1 C4 1 5 28 1 30 C5 32 4 59 9 59"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <div class="flex flex-col gap-0.5 text-text-secondary">
+                <div>
+                  <span class="text-text-primary">0</span>; {$t("arenaEndo.expectedEndoIfCache")}
+                </div>
+                <div>
+                  <span class="text-text-primary">224.5</span>; {$t(
+                    "arenaEndo.expectedEndoIfNoCache",
+                  )}
+                </div>
+                <div>
+                  <span class="text-text-primary">55</span>; {$t(
+                    "arenaEndo.expectedEndoIfNoCredits",
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          class="flex flex-col gap-1 border-t border-border-subtle pt-2 font-mono text-xs text-text-secondary"
+        >
+          <div>
+            <span class="text-text-primary">57.236</span> ({$t(
+              "arenaEndo.expectedEndoDropNormal",
+            )}): 50 × 75.88% + 80 × 24.12%
+          </div>
+          <div>
+            <span class="text-text-primary">29.579</span> ({$t(
+              "arenaEndo.expectedEndoDropDhurnam",
+            )}): 0 × 45.83% (Silent Battery) + 50 × 45.83% + 80 × 8.33%
+          </div>
+        </div>
         <div class="flex justify-end">
           <ThemedButton onClick={() => (expectedEndoInfoOpen = false)}
             >{$t("common.close")}</ThemedButton

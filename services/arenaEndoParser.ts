@@ -99,7 +99,6 @@ interface ChampSpawn {
   tsSec: number;
   agentClass: string;
   archetype: string;
-  monitoredTicking: number;
 }
 
 interface NegDmgTick {
@@ -160,17 +159,45 @@ function formatFrameLabel(folder: string, asset: string): string | null {
   return isPrime ? `${base} Prime` : base;
 }
 
+const GENERIC_MELEE_RE =
+  /^\/Lotus\/Weapons\/.*\/Melee\/(?!.*(?:MeleeTrees|Anims|Skin|Attachment|Customization))[^/]+\/([^/]+)$/;
+
+function resolveMeleeLabel(entry: string): string | null {
+  if (entry.includes("ArchMelee")) return null;
+  if (entry.includes("PrismaSkana")) return "Prisma Skana";
+  if (
+    entry.includes("GrnClaws") ||
+    entry.includes("RipkasShotgunMod") ||
+    entry.includes("Ripkas")
+  ) {
+    return "Ripkas";
+  }
+  if (entry.includes("ZarimanTonfaWeapon")) return "Praedos";
+  if (entry.includes("ZarimanDaggerWeapon")) return "Innodem";
+  if (entry.includes("CeramicDagger")) return "Ceramic Dagger";
+  const match = GENERIC_MELEE_RE.exec(entry);
+  if (!match) return null;
+  const cleaned = match[1].replace(/(?:Weapon|Melee)$/i, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  return cleaned.trim() || null;
+}
+
 function resolveFrameWeapons(paths: readonly string[]): {
   frameWeapons: {
     prismaSkana?: string;
     akariusRipkas?: string;
   };
+  frameMelees: {
+    nidus?: string;
+    khora?: string;
+  };
   khoraHasRipkas: boolean;
+  hasAkariusRipkas: boolean;
 } {
   let currentFrame: string | null = null;
   let prismaSkanaFrame: string | undefined;
-  let akariusFrame: string | undefined;
-  let ripkasFrame: string | undefined;
+  const akariusFrames = new Set<string>();
+  const ripkasFrames = new Set<string>();
+  const frameMelees: { nidus?: string; khora?: string } = {};
   let khoraHasRipkas = false;
 
   for (const entry of paths) {
@@ -186,23 +213,43 @@ function resolveFrameWeapons(paths: readonly string[]): {
     if (!prismaSkanaFrame && entry.includes("PrismaSkana")) {
       prismaSkanaFrame = currentFrame;
     }
-    if (!akariusFrame && entry.includes("PrimeAkariusWeapon")) {
-      akariusFrame = currentFrame;
+    if (entry.includes("PrimeAkariusWeapon")) {
+      akariusFrames.add(currentFrame);
     }
-    if (entry.includes("RipkasShotgunMod") || entry.includes("Ripkas")) {
-      if (!ripkasFrame) ripkasFrame = currentFrame;
+    if (
+      entry.includes("GrnClaws") ||
+      entry.includes("RipkasShotgunMod") ||
+      entry.includes("Ripkas")
+    ) {
+      ripkasFrames.add(currentFrame);
       if (currentFrame.startsWith("Khora")) {
         khoraHasRipkas = true;
+      }
+    }
+    const melee = resolveMeleeLabel(entry);
+    if (melee) {
+      if (currentFrame.startsWith("Nidus") && !frameMelees.nidus) {
+        frameMelees.nidus = melee;
+      } else if (currentFrame.startsWith("Khora") && !frameMelees.khora) {
+        frameMelees.khora = melee;
       }
     }
   }
 
   const frameWeapons: { prismaSkana?: string; akariusRipkas?: string } = {};
   if (prismaSkanaFrame) frameWeapons.prismaSkana = prismaSkanaFrame;
-  if (akariusFrame && ripkasFrame) {
-    frameWeapons.akariusRipkas = akariusFrame;
+  for (const frame of akariusFrames) {
+    if (ripkasFrames.has(frame)) {
+      frameWeapons.akariusRipkas = frame;
+      break;
+    }
   }
-  return { frameWeapons, khoraHasRipkas };
+  return {
+    frameWeapons,
+    frameMelees,
+    khoraHasRipkas,
+    hasAkariusRipkas: Boolean(frameWeapons.akariusRipkas),
+  };
 }
 
 function buildLoadoutAudit(paths: readonly string[]): ArenaEndoLoadoutAudit {
@@ -221,11 +268,11 @@ function buildLoadoutAudit(paths: readonly string[]): ArenaEndoLoadoutAudit {
   const despoilCount = countMatches("SearchTheDeadAugmentCard");
   const pilferingDome = hasAny("KhoraCageAugmentCard");
   const hasPrismaSkana = hasAny("PrismaSkana");
-  const hasAkariusRipkas = hasAny("PrimeAkariusWeapon") && hasAny("RipkasShotgunMod");
   const hasReave = hasAny("RevenantAfflictionAbility") || hasAny("RevenantAfflictionAugmentCard");
   const hasGlaxion = hasAny("CrpFreezeRayVandalRifle");
   const hasCaustic = hasAny("CorrosiveFireRateRifleMod");
-  const { frameWeapons, khoraHasRipkas } = resolveFrameWeapons(paths);
+  const { frameWeapons, frameMelees, khoraHasRipkas, hasAkariusRipkas } =
+    resolveFrameWeapons(paths);
 
   const warnings: string[] = [];
   if (hasNekros && despoilCount === 0) {
@@ -244,6 +291,7 @@ function buildLoadoutAudit(paths: readonly string[]): ArenaEndoLoadoutAudit {
     hasReave,
     glaxionViralOnly: hasGlaxion ? !hasCaustic : null,
     ...(Object.keys(frameWeapons).length > 0 ? { frameWeapons } : {}),
+    ...(Object.keys(frameMelees).length > 0 ? { frameMelees } : {}),
     warnings,
   };
 }
@@ -268,6 +316,7 @@ function buildSpawns(
   }
 
   const w1Count = waves[0]?.champCount ?? 0;
+  const totalChamps = r.champSpawns.length;
   const mode: ArenaEndoMode = w1Count === 8 ? "REIN" : w1Count === 5 ? "NON_REIN" : "UNKNOWN";
 
   for (let i = 0; i < waves.length; i += 1) {
@@ -290,21 +339,14 @@ function buildSpawns(
       next && next.champCount >= 2 && next.endSec !== undefined
         ? Math.round(Math.max(0, next.endSec - next.startSec) * 1000) / 1000
         : null;
-    if (i > 0) {
-      wave.disrupted =
-        wave.champCount < w1Count || wave.firstMonitoredTicking > 0 || wave.champCount === 1;
-    }
   }
 
-  const totalChamps = r.champSpawns.length;
   const zuraCount = r.champSpawns.filter(
     (spawn) => spawn.agentClass === "NightmareGrineerChampionBeastmasterAgent",
   ).length;
   const dhurnamCount = r.champSpawns.filter(
     (spawn) => spawn.agentClass === "NightmareGrineerChampionHeavyAgent",
   ).length;
-  const optimalWaveCount = mode === "REIN" ? 4 : mode === "NON_REIN" ? 5 : 0;
-  const waveEfficiencyDelta = optimalWaveCount > 0 ? waves.length - optimalWaveCount : 0;
   const prekillCandidate =
     waves.length >= 2 &&
     r.introEndSec !== null &&
@@ -321,8 +363,6 @@ function buildSpawns(
       zuraCount,
       dhurnamCount,
       subSpawns: { ...r.subSpawns },
-      optimalWaveCount,
-      waveEfficiencyDelta,
       prekillCandidate,
       minBuggedKills,
       highAddBugRisk,
@@ -337,12 +377,10 @@ function waveFromCluster(index: number, cluster: ChampSpawn[]): ArenaEndoWave {
     endSec: cluster[cluster.length - 1].tsSec,
     champCount: cluster.length,
     archetypes: cluster.map((spawn) => spawn.archetype),
-    firstMonitoredTicking: cluster[0].monitoredTicking,
     estDeathSec: null,
     ttkSec: null,
     trueTtkSec: null,
     killSpreadSec: null,
-    disrupted: false,
   };
 }
 
@@ -590,7 +628,6 @@ export function createArenaEndoParser(): ArenaEndoParser {
         r.role = "HOST";
         r.eventCount += 1;
         const agentClass = m[1];
-        const monitoredTicking = parseInt(m[9], 10);
         if (agentClass.startsWith("NightmareGrineerChampion") && !agentClass.includes("Decoy")) {
           r.champSpawns.push({
             tsSec: ts,
@@ -598,7 +635,6 @@ export function createArenaEndoParser(): ArenaEndoParser {
             archetype:
               CHAMPION_LABELS[agentClass] ??
               agentClass.replace(/^NightmareGrineerChampion|Agent$/g, ""),
-            monitoredTicking,
           });
         } else if (agentClass === "CombatCatbrowAgent") {
           r.subSpawns.hyekkas += 1;

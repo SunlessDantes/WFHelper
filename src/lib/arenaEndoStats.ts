@@ -30,7 +30,6 @@ interface ArenaEndoSummaryStats {
   avgDurationSec: number | null;
   avgEndo: number | null;
   avgEndoPerMin: number | null;
-  avgWaveEfficiencyDelta: number | null;
 }
 
 export function arenaEndoStratTag(
@@ -141,18 +140,6 @@ export function arenaEndoSummaryStats(runs: readonly ArenaEndoRunRecord[]): Aren
         )
       : null;
 
-  const withEfficiency = completed.filter(
-    (r) => r.spawns !== undefined && r.spawns.optimalWaveCount > 0,
-  );
-  const avgWaveEfficiencyDelta =
-    withEfficiency.length > 0
-      ? Math.round(
-          (withEfficiency.reduce((acc, r) => acc + r.spawns!.waveEfficiencyDelta, 0) /
-            withEfficiency.length) *
-            100,
-        ) / 100
-      : null;
-
   return {
     totalRuns: runs.length,
     completedRuns: completed.length,
@@ -161,7 +148,6 @@ export function arenaEndoSummaryStats(runs: readonly ArenaEndoRunRecord[]): Aren
     avgDurationSec,
     avgEndo,
     avgEndoPerMin,
-    avgWaveEfficiencyDelta,
   };
 }
 
@@ -177,12 +163,18 @@ const EOM_REWARD_NO_CACHE_EV =
   EOM_ENDO_REWARD_AMOUNT * (EOM_ENDO_REWARD_CHANCE / (1 - EOM_CREDIT_CACHE_CHANCE));
 
 /** Infer whether the 5,000 Credits Cache dropped from SP Vodyanoi MISSION_REWARD_CREDITS.
- *  Base credits are 9,400 (47 × 200); with the 5,000 cache they are 14,400 (72 × 200). */
+ *  Base credits are 9,400 (47 × 200); with the 5,000 cache they are 14,400 (72 × 200),
+ *  or 23,800 on First Win of the Day (9,400 × 2 + 5,000). */
 export function detectCreditCacheDrop(credits: number | undefined): boolean | null {
   if (credits === undefined || !Number.isFinite(credits) || credits <= 0) return null;
   const rounded = Math.round(credits);
   if (rounded >= 4700 && rounded % 47 === 0) return false;
-  if (rounded >= 14400 && rounded % 900 === 0 && rounded % 47 !== 0) return true;
+  if (
+    ((rounded >= 14400 && rounded % 900 === 0) || (rounded >= 23800 && rounded % 5950 === 0)) &&
+    rounded % 47 !== 0
+  ) {
+    return true;
+  }
   return null;
 }
 

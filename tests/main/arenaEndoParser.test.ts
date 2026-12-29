@@ -61,7 +61,7 @@ describe("createArenaEndoParser", () => {
       "343.200 Game [Warning]: Negative dmg dealt to 30000 - -20, damage amount=-20.0",
       // Endo icon
       "344.000 Sys [Info]: ResourceLoader 0x1 (/Lotus/Interface/Icons/StoreIcons/Currency/EndoIconRenderLarge.png) Found 1 items to load (0ms)",
-      // Wave 2: 5 champs (disrupted, count < 8)
+      // Wave 2: 5 champs
       champ(355.0, "NightmareGrineerChampionTankAgent", 13),
       champ(355.1, "NightmareGrineerChampionGruntAgent", 14),
       champ(355.2, "NightmareGrineerChampionHeavyAgent", 15),
@@ -96,6 +96,9 @@ describe("createArenaEndoParser", () => {
       frameWeapons: {
         prismaSkana: "Khora Prime",
       },
+      frameMelees: {
+        khora: "Prisma Skana",
+      },
       warnings: [],
     });
     expect(run.spawns?.totalChamps).toBe(13);
@@ -106,7 +109,6 @@ describe("createArenaEndoParser", () => {
     expect(run.spawns?.waves[0].ttkSec).toBeCloseTo(6.0, 2);
     expect(run.spawns?.waves[0].trueTtkSec).toBeCloseTo(4.0, 2);
     expect(run.spawns?.waves[0].killSpreadSec).toBeCloseTo(0.4, 3);
-    expect(run.spawns?.waves[1].disrupted).toBe(true);
     expect(run.spawns?.waves[1].ttkSec).toBeCloseTo(10.0, 2);
     expect(run.spawns?.waves[1].trueTtkSec).toBeNull();
     expect(run.spawns?.waves[1].killSpreadSec).toBeNull();
@@ -203,10 +205,46 @@ describe("createArenaEndoParser", () => {
     const run = entry.parsed!;
     expect(run.durationSec).toBeCloseTo(71.1, 2);
     expect(run.loadoutAudit?.hasReave).toBe(true);
+    expect(run.loadoutAudit?.hasAkariusRipkas).toBe(true);
     expect(run.loadoutAudit?.khoraHasRipkas).toBeUndefined();
     expect(run.loadoutAudit?.frameWeapons).toEqual({
       prismaSkana: "Khora Prime",
       akariusRipkas: "Nidus Prime",
+    });
+    expect(run.loadoutAudit?.frameMelees).toEqual({
+      nidus: "Ripkas",
+      khora: "Prisma Skana",
+    });
+  });
+
+  it("does not merge Akarius and Ripkas across different frames and attributes each melee accurately", () => {
+    const lines = [
+      "100.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/KelaArenas/OceanArena.level",
+      "100.000 Game [Info]: Server::LoadClient: Context objects:",
+      "100.000 Game [Info]: /Lotus/Powersuits/Infestation/InfestationPrime",
+      "100.000 Game [Info]: /Lotus/Weapons/Tenno/Pistols/PrimeAkarius/PrimeAkariusWeapon",
+      "100.000 Game [Info]: /Lotus/Weapons/VoidTrader/PrismaSkana",
+      "100.000 Game [Info]: /Lotus/Powersuits/Khora/KhoraPrime",
+      "100.000 Game [Info]: /Lotus/Powersuits/Revenant/RevenantAfflictionAugmentCard",
+      "100.000 Game [Info]: /Lotus/Powersuits/Khora/KhoraCageAugmentCard",
+      "100.000 Game [Info]: /Lotus/Weapons/Grineer/Melee/GrineerClaws/GrnClaws",
+      "100.000 Game [Info]: /Lotus/Upgrades/Mods/DualSource/Melee/RipkasShotgunMod",
+      "101.000 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/KelaArenas/OceanArena.level ]===",
+      "102.000 Game [Info]: OnStateStarted, mission type=MT_ARENA",
+      "170.000 Script [Info]: EndOfMatch.lua: Mission Succeeded",
+      "175.000 Script [Info]: EndOfMatch.lua: DBG: HudVis 0",
+    ];
+    const [entry] = feedAll(lines);
+    const run = entry.parsed!;
+    expect(run.loadoutAudit?.hasReave).toBe(true);
+    expect(run.loadoutAudit?.hasAkariusRipkas).toBe(false);
+    expect(run.loadoutAudit?.khoraHasRipkas).toBe(true);
+    expect(run.loadoutAudit?.frameWeapons).toEqual({
+      prismaSkana: "Nidus Prime",
+    });
+    expect(run.loadoutAudit?.frameMelees).toEqual({
+      nidus: "Prisma Skana",
+      khora: "Ripkas",
     });
   });
 
@@ -226,6 +264,7 @@ describe("createArenaEndoParser", () => {
     const run = entry.parsed!;
     expect(run.loadoutAudit?.hasReave).toBe(false);
     expect(run.loadoutAudit?.khoraHasRipkas).toBe(true);
+    expect(run.loadoutAudit?.frameMelees).toEqual({ khora: "Ripkas" });
   });
 
   it("parses EndOfMatch MISSION_REWARD_CREDITS", () => {

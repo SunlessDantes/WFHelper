@@ -55,12 +55,10 @@ export interface ArenaEndoWave {
   endSec?: number;
   champCount: number;
   archetypes: string[];
-  firstMonitoredTicking: number;
   estDeathSec: number | null;
   ttkSec: number | null;
   trueTtkSec?: number | null;
   killSpreadSec?: number | null;
-  disrupted: boolean;
 }
 
 export interface ArenaEndoLoadoutAudit {
@@ -74,6 +72,10 @@ export interface ArenaEndoLoadoutAudit {
   frameWeapons?: {
     prismaSkana?: string;
     akariusRipkas?: string;
+  };
+  frameMelees?: {
+    nidus?: string;
+    khora?: string;
   };
   warnings: string[];
 }
@@ -91,8 +93,6 @@ export interface ArenaEndoSpawns {
   zuraCount: number;
   dhurnamCount?: number;
   subSpawns: ArenaEndoSubSpawns;
-  optimalWaveCount: number;
-  waveEfficiencyDelta: number;
   prekillCandidate: boolean;
   minBuggedKills: number;
   highAddBugRisk: boolean;
