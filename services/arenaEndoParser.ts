@@ -219,14 +219,12 @@ function buildLoadoutAudit(paths: readonly string[]): ArenaEndoLoadoutAudit {
   const hasNekros = hasAny("/Powersuits/Necro/");
   const hasKhora = hasAny("/Powersuits/Khora/");
   const despoilCount = countMatches("SearchTheDeadAugmentCard");
-  const hasGrace = hasAny("HealthRegenOnDamage");
   const pilferingDome = hasAny("KhoraCageAugmentCard");
   const hasPrismaSkana = hasAny("PrismaSkana");
   const hasAkariusRipkas = hasAny("PrimeAkariusWeapon") && hasAny("RipkasShotgunMod");
   const hasReave = hasAny("RevenantAfflictionAbility") || hasAny("RevenantAfflictionAugmentCard");
   const hasGlaxion = hasAny("CrpFreezeRayVandalRifle");
   const hasCaustic = hasAny("CorrosiveFireRateRifleMod");
-  const arcaneAcceleration = hasAny("LongGunSpeedOnCrit");
   const { frameWeapons, khoraHasRipkas } = resolveFrameWeapons(paths);
 
   const warnings: string[] = [];
@@ -239,14 +237,12 @@ function buildLoadoutAudit(paths: readonly string[]): ArenaEndoLoadoutAudit {
 
   return {
     despoilCount,
-    nekrosRegenEquipped: hasNekros ? [hasGrace] : [],
     pilferingDome,
     hasPrismaSkana,
     hasAkariusRipkas,
     ...(khoraHasRipkas ? { khoraHasRipkas: true } : {}),
     hasReave,
     glaxionViralOnly: hasGlaxion ? !hasCaustic : null,
-    arcaneAcceleration,
     ...(Object.keys(frameWeapons).length > 0 ? { frameWeapons } : {}),
     warnings,
   };
@@ -304,6 +300,9 @@ function buildSpawns(
   const zuraCount = r.champSpawns.filter(
     (spawn) => spawn.agentClass === "NightmareGrineerChampionBeastmasterAgent",
   ).length;
+  const dhurnamCount = r.champSpawns.filter(
+    (spawn) => spawn.agentClass === "NightmareGrineerChampionHeavyAgent",
+  ).length;
   const optimalWaveCount = mode === "REIN" ? 4 : mode === "NON_REIN" ? 5 : 0;
   const waveEfficiencyDelta = optimalWaveCount > 0 ? waves.length - optimalWaveCount : 0;
   const prekillCandidate =
@@ -320,6 +319,7 @@ function buildSpawns(
       waves,
       totalChamps,
       zuraCount,
+      dhurnamCount,
       subSpawns: { ...r.subSpawns },
       optimalWaveCount,
       waveEfficiencyDelta,
@@ -398,7 +398,6 @@ function buildPrimerTelemetry(
     plateauReachedRatio: Math.round((plateauCount / bursts.length) * 1000) / 1000,
     avgEffectiveMultiplier,
     viralOnly: loadout?.glaxionViralOnly ?? null,
-    arcaneAcceleration: loadout?.arcaneAcceleration ?? false,
   };
 }
 

@@ -216,10 +216,14 @@ export function estimateHostExpectedEndo(
   const effectiveKills =
     totalChamps > 0 ? totalChamps : Math.max(0, 25 - (run.spawns?.minBuggedKills ?? 0));
   const waves = run.spawns?.waves ?? [];
-  const rawDhurnam = waves.reduce(
-    (sum, wave) => sum + wave.archetypes.filter((archetype) => archetype === "Dhurnam").length,
-    0,
-  );
+  const rawDhurnam =
+    waves.length > 0
+      ? waves.reduce(
+          (sum, wave) =>
+            sum + wave.archetypes.filter((archetype) => archetype === "Dhurnam").length,
+          0,
+        )
+      : (run.spawns?.dhurnamCount ?? 0);
   const rawZura =
     waves.length > 0
       ? waves.reduce(

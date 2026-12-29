@@ -496,6 +496,17 @@
           <span class="rounded border border-border px-1.5 py-0.5 text-text-secondary">
             {$t("arenaEndo.zuraCount", { count: String(run.spawns.zuraCount) })}
           </span>
+          <span class="rounded border border-border px-1.5 py-0.5 text-text-secondary">
+            {$t("arenaEndo.dhurnamCount", {
+              count: String(
+                run.spawns.dhurnamCount ??
+                  run.spawns.waves.reduce(
+                    (sum, w) => sum + w.archetypes.filter((a) => a === "Dhurnam").length,
+                    0,
+                  ),
+              ),
+            })}
+          </span>
           {#if run.spawns.optimalWaveCount > 0}
             <span
               class="rounded border px-1.5 py-0.5 {run.spawns.waveEfficiencyDelta <= 0
@@ -585,7 +596,7 @@
                 <td class="whitespace-nowrap px-2 py-1.5 text-center">
                   {#if wave.killSpreadSec == null}
                     <span class="text-text-muted">—</span>
-                  {:else if wave.killSpreadSec < 0.6}
+                  {:else if wave.killSpreadSec <= 0.2}
                     <span
                       class="rounded border border-success/40 bg-success/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-success"
                     >
@@ -629,16 +640,6 @@
           </strong>
         </span>
         <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
-          Arcane Grace:
-          <strong class="text-text-primary">
-            {run.loadoutAudit.nekrosRegenEquipped.length === 0
-              ? "—"
-              : run.loadoutAudit.nekrosRegenEquipped[0]
-                ? $t("arenaEndo.yes")
-                : $t("arenaEndo.no")}
-          </strong>
-        </span>
-        <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
           Pilfering Dome:
           <strong class="text-text-primary">
             {run.loadoutAudit.pilferingDome ? $t("arenaEndo.yes") : $t("arenaEndo.no")}
@@ -664,12 +665,6 @@
           Reave:
           <strong class="text-text-primary">
             {run.loadoutAudit.hasReave ? $t("arenaEndo.yes") : $t("arenaEndo.no")}
-          </strong>
-        </span>
-        <span class="rounded border border-border px-2 py-0.5 text-text-secondary">
-          Arcane Acceleration:
-          <strong class="text-text-primary">
-            {run.loadoutAudit.arcaneAcceleration ? $t("arenaEndo.yes") : $t("arenaEndo.no")}
           </strong>
         </span>
       </div>

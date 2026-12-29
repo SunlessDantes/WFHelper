@@ -42,13 +42,11 @@ function makeRun(id: string, overrides: Partial<ArenaEndoRunRecord> = {}): Arena
     },
     loadoutAudit: {
       despoilCount: 1,
-      nekrosRegenEquipped: [true],
       pilferingDome: true,
       hasPrismaSkana: true,
       hasAkariusRipkas: false,
       hasReave: false,
       glaxionViralOnly: false,
-      arcaneAcceleration: true,
       warnings: [],
     },
     ...overrides,
@@ -319,7 +317,16 @@ describe("arenaEndoStats", () => {
           totalChamps: 32,
           zuraCount: 2,
           waves: [
-            makeWave(1, ["Dhurnam", "Dhurnam", "Dhurnam", "Dhurnam", "Zura", "Zura", "Nok", "Reth"]),
+            makeWave(1, [
+              "Dhurnam",
+              "Dhurnam",
+              "Dhurnam",
+              "Dhurnam",
+              "Zura",
+              "Zura",
+              "Nok",
+              "Reth",
+            ]),
           ],
         },
         loadoutAudit: noReaveSkana,
@@ -353,6 +360,28 @@ describe("arenaEndoStats", () => {
       zuraKills: 0,
       missionRewardEndo: 55,
       creditCacheDropped: null,
+    });
+
+    // Falls back to spawns.dhurnamCount when waves array is empty
+    const dhurnamFallback = makeRun("dhurnam-fallback", {
+      mode: "NON_REIN",
+      boosterDetectedLocal: true,
+      missionRewardCredits: 14400,
+      spawns: {
+        ...makeRun("dhurnam-fallback").spawns!,
+        totalChamps: 25,
+        zuraCount: 0,
+        dhurnamCount: 2,
+        waves: [],
+      },
+      loadoutAudit: noReaveSkana,
+    });
+    expect(estimateHostExpectedEndo(dhurnamFallback)).toMatchObject({
+      effectiveKills: 25,
+      dhurnamKills: 2,
+      zuraKills: 0,
+      missionRewardEndo: 0,
+      creditCacheDropped: true,
     });
   });
 });

@@ -65,14 +65,12 @@ export interface ArenaEndoWave {
 
 export interface ArenaEndoLoadoutAudit {
   despoilCount: number;
-  nekrosRegenEquipped: boolean[];
   pilferingDome: boolean;
   hasPrismaSkana: boolean;
   hasAkariusRipkas: boolean;
   khoraHasRipkas?: boolean;
   hasReave: boolean;
   glaxionViralOnly: boolean | null;
-  arcaneAcceleration: boolean;
   frameWeapons?: {
     prismaSkana?: string;
     akariusRipkas?: string;
@@ -91,6 +89,7 @@ export interface ArenaEndoSpawns {
   waves: ArenaEndoWave[];
   totalChamps: number;
   zuraCount: number;
+  dhurnamCount?: number;
   subSpawns: ArenaEndoSubSpawns;
   optimalWaveCount: number;
   waveEfficiencyDelta: number;
@@ -105,7 +104,6 @@ export interface ArenaEndoPrimerTelemetry {
   plateauReachedRatio: number;
   avgEffectiveMultiplier: number | null;
   viralOnly: boolean | null;
-  arcaneAcceleration: boolean;
 }
 
 export interface ArenaEndoDeath {

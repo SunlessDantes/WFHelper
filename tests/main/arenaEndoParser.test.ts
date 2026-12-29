@@ -88,13 +88,11 @@ describe("createArenaEndoParser", () => {
     expect(run.players).toEqual(["BenchPress"]);
     expect(run.loadoutAudit).toEqual({
       despoilCount: 1,
-      nekrosRegenEquipped: [true],
       pilferingDome: true,
       hasPrismaSkana: true,
       hasAkariusRipkas: false,
       hasReave: false,
       glaxionViralOnly: true,
-      arcaneAcceleration: true,
       frameWeapons: {
         prismaSkana: "Khora Prime",
       },
@@ -102,6 +100,7 @@ describe("createArenaEndoParser", () => {
     });
     expect(run.spawns?.totalChamps).toBe(13);
     expect(run.spawns?.zuraCount).toBe(1);
+    expect(run.spawns?.dhurnamCount).toBe(2);
     expect(run.spawns?.minBuggedKills).toBe(12);
     expect(run.spawns?.waves).toHaveLength(2);
     expect(run.spawns?.waves[0].ttkSec).toBeCloseTo(6.0, 2);
@@ -118,7 +117,6 @@ describe("createArenaEndoParser", () => {
       plateauReachedRatio: 1,
       avgEffectiveMultiplier: 2,
       viralOnly: true,
-      arcaneAcceleration: true,
     });
     expect(run.deaths).toEqual([
       {
