@@ -403,7 +403,6 @@ function buildPrimerTelemetry(
   if (current.length > 0) bursts.push(current);
 
   const burstDurationsSec: number[] = [];
-  let plateauCount = 0;
   const multipliers: number[] = [];
 
   for (const burst of bursts) {
@@ -420,9 +419,6 @@ function buildPrimerTelemetry(
     const peak = Math.max(...absDamages);
     const first = absDamages[0];
     if (first > 0) multipliers.push(peak / first);
-
-    const plateauTicks = absDamages.filter((d) => d >= peak * 0.95).length;
-    if (plateauTicks >= 2) plateauCount += 1;
   }
 
   const avgEffectiveMultiplier =
@@ -433,7 +429,6 @@ function buildPrimerTelemetry(
   return {
     burstCount: bursts.length,
     burstDurationsSec,
-    plateauReachedRatio: Math.round((plateauCount / bursts.length) * 1000) / 1000,
     avgEffectiveMultiplier,
     viralOnly: loadout?.glaxionViralOnly ?? null,
   };

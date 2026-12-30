@@ -702,12 +702,6 @@
             ({primerSummary.min.toFixed(2)}s – {primerSummary.max.toFixed(2)}s)
           </span>
         {/if}
-        <span>
-          Plateau:
-          <strong class="text-text-primary">
-            {Math.round(run.primerTelemetry.plateauReachedRatio * 100)}%
-          </strong>
-        </span>
         {#if run.primerTelemetry.avgEffectiveMultiplier !== null}
           <span>
             Avg Mult:
@@ -770,7 +764,6 @@
         <ul class="m-0 flex flex-col gap-1.5 pl-4 text-xs leading-relaxed text-text-secondary">
           <li>{$t("arenaEndo.primerInfoBursts")}</li>
           <li>{$t("arenaEndo.primerInfoLatency")}</li>
-          <li>{$t("arenaEndo.primerInfoPlateau")}</li>
           <li>{$t("arenaEndo.primerInfoMult")}</li>
         </ul>
         <div class="flex justify-end">

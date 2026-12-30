@@ -116,7 +116,6 @@ describe("createArenaEndoParser", () => {
     expect(run.primerTelemetry).toEqual({
       burstCount: 1,
       burstDurationsSec: [0.2],
-      plateauReachedRatio: 1,
       avgEffectiveMultiplier: 2,
       viralOnly: true,
     });

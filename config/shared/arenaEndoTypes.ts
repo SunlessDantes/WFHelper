@@ -101,7 +101,6 @@ export interface ArenaEndoSpawns {
 export interface ArenaEndoPrimerTelemetry {
   burstCount: number;
   burstDurationsSec: number[];
-  plateauReachedRatio: number;
   avgEffectiveMultiplier: number | null;
   viralOnly: boolean | null;
 }
