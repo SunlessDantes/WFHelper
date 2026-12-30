@@ -49,14 +49,19 @@ try {
   app
     .process()
     .stderr?.on("data", (chunk) => fs.appendFileSync(path.join(output, "stderr.log"), chunk));
-  runtime = await app.evaluate(async ({ app: desktop }) => {
+  runtime = await app.evaluate(async ({ app: desktop, nativeImage }) => {
     const require = process.mainModule.require.bind(process.mainModule);
     const path = require("node:path");
-    const sharp = require("sharp");
     const ort = require("onnxruntime-node");
-    const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } })
-      .png()
-      .toBuffer();
+    // sharp runs where the app runs it: in the OCR utility process on Linux.
+    const ocr = require(
+      path.join(path.dirname(process.mainModule.filename), "services", "ocrProcess.js"),
+    );
+    const png = nativeImage
+      .createFromBitmap(Buffer.alloc(8 * 8 * 4, 255), { width: 8, height: 8 })
+      .toPNG();
+    const image = (await ocr.rivenStatAreaRgba(png, 8, 8, 2)).data;
+    await ocr.recognizeCaptionCrop(png, 8, 8, 4);
     const models = ["yolo/stat_line_detector.onnx", "paddle/ch_PP-OCRv3_rec_infer.onnx"];
     for (const model of models) {
       const session = await ort.InferenceSession.create(

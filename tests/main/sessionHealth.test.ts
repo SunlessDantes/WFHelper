@@ -131,7 +131,33 @@ describe("crashDumpsFromPreviousSession", () => {
 
     beginSession(userData); // second run sees the first run's dumps
 
-    expect(crashDumpsFromPreviousSession(crashDumps)).toEqual(["newer.dmp", "older.dmp"]);
+    expect(crashDumpsFromPreviousSession(crashDumps)).toEqual([
+      path.join("reports", "newer.dmp"),
+      path.join("reports", "older.dmp"),
+    ]);
+  });
+
+  it("finds dumps Crashpad left in pending, as on Linux", () => {
+    const userData = tempDir("wfh-health-");
+    const crashDumps = tempDir("wfh-dumps-");
+    fs.mkdirSync(path.join(crashDumps, "reports"));
+    fs.mkdirSync(path.join(crashDumps, "pending"));
+
+    beginSession(userData);
+    const now = Date.now() / 1000;
+    const reported = path.join(crashDumps, "reports", "reported.dmp");
+    const pending = path.join(crashDumps, "pending", "pending.dmp");
+    fs.writeFileSync(reported, "x");
+    fs.writeFileSync(pending, "x");
+    fs.utimesSync(reported, now, now);
+    fs.utimesSync(pending, now + 5, now + 5);
+
+    beginSession(userData);
+
+    expect(crashDumpsFromPreviousSession(crashDumps)).toEqual([
+      path.join("pending", "pending.dmp"),
+      path.join("reports", "reported.dmp"),
+    ]);
   });
 
   it("ignores a dump left over from long before the previous run", () => {
@@ -151,7 +177,7 @@ describe("crashDumpsFromPreviousSession", () => {
     expect(crashDumpsFromPreviousSession(crashDumps)).toEqual([]);
   });
 
-  it("returns nothing when the reports folder is missing", () => {
+  it("returns nothing when no dump folder exists", () => {
     const userData = tempDir("wfh-health-");
     beginSession(userData);
 

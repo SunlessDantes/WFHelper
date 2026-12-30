@@ -13,7 +13,19 @@ export function sharpConcurrencyTarget(cpuCount = os.cpus().length): number {
   return Math.max(1, Math.min(MAX_SHARP_CONCURRENCY, half));
 }
 
+/** sharp's bundled glib clashes with the system glib in Electron's Linux main
+ * process and crashes it natively; that work belongs in the OCR process. */
+export function sharpBlockedHere(
+  platform: NodeJS.Platform = process.platform,
+  processType: string | undefined = process.type,
+): boolean {
+  return platform === "linux" && processType === "browser";
+}
+
 export function loadSharp(): typeof sharpNs {
+  if (sharpBlockedHere()) {
+    throw new Error("sharp must not load in the Linux main process; use ocrProcess");
+  }
   const sharp: typeof sharpNs = require("sharp");
   if (!configured) {
     configured = true;

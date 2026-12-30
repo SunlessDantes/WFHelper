@@ -1,6 +1,7 @@
 import electronLog from "electron-log/main";
 import fs from "node:fs";
 import path from "node:path";
+import { inspect } from "node:util";
 import { redactLogPaths, redactStoredLog } from "./logPrivacy";
 
 export interface ScopedLogger {
@@ -18,6 +19,9 @@ const resetLogOnStart: boolean = ["1", "true"].includes(
   String(process.env.LOG_RESET_ON_START ?? "").toLowerCase(),
 );
 const isTest = process.env.VITEST === "true" || process.env.NODE_ENV === "test";
+// A utility process (the OCR worker) hands its lines to the main process, which
+// owns main.log; electron-log there would guess a log path of its own.
+const isUtilityProcess = process.type === "utility";
 const loggerState = globalThis as typeof globalThis & {
   __wfhelperLoggerInitialized?: boolean;
   __wfhelperStreamGuardsInstalled?: boolean;
@@ -51,9 +55,8 @@ if (!loggerState.__wfhelperStreamGuardsInstalled) {
   process.stderr.on("error", () => {});
 }
 
-electronLog.transports.file.level = isTest
-  ? false
-  : (level as typeof electronLog.transports.file.level);
+electronLog.transports.file.level =
+  isTest || isUtilityProcess ? false : (level as typeof electronLog.transports.file.level);
 electronLog.transports.console.level = level as typeof electronLog.transports.console.level;
 electronLog.transports.file.maxSize = 5 * 1024 * 1024;
 if (!loggerState.__wfhelperLogPrivacyInstalled) {
@@ -61,7 +64,7 @@ if (!loggerState.__wfhelperLogPrivacyInstalled) {
   electronLog.transports.file.transforms.push(({ data }) => redactLogPaths(String(data)));
   loggerState.__wfhelperLogPrivacyInstalled = true;
 }
-if (!isTest && !loggerState.__wfhelperLoggerInitialized) {
+if (!isTest && !isUtilityProcess && !loggerState.__wfhelperLoggerInitialized) {
   electronLog.initialize();
   loggerState.__wfhelperLoggerInitialized = true;
   resetLogFileOnAppStart();
@@ -101,8 +104,36 @@ export function getLogDirectory(): string | null {
   }
 }
 
+export interface ForwardedLogLine {
+  type: "log";
+  scope: string;
+  level: "info" | "warn" | "error" | "debug";
+  args: unknown[];
+}
+
+function forwardableArg(arg: unknown): unknown {
+  if (arg instanceof Error) return arg.stack || arg.message;
+  if (arg !== null && typeof arg === "object") return inspect(arg, { depth: 4 });
+  return arg;
+}
+
+function utilityScope(scopeName: string): Pick<ScopedLogger, ForwardedLogLine["level"]> {
+  const send =
+    (level: ForwardedLogLine["level"]) =>
+    (...args: unknown[]) => {
+      const line: ForwardedLogLine = {
+        type: "log",
+        scope: scopeName,
+        level,
+        args: args.map(forwardableArg),
+      };
+      process.parentPort.postMessage(line);
+    };
+  return { info: send("info"), warn: send("warn"), error: send("error"), debug: send("debug") };
+}
+
 export function withScope(scopeName: string): ScopedLogger {
-  const scoped = electronLog.scope(scopeName);
+  const scoped = isUtilityProcess ? utilityScope(scopeName) : electronLog.scope(scopeName);
 
   return {
     info: (...args: unknown[]) => scoped.info(...args),

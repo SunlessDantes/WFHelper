@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import { withScope } from "./logger";
 import { createEraOcr, createRewardOcrRunner } from "./rewardScannerOcr";
-import { recognizeRewardStripOnnx, rewardOcrOnnxAvailable } from "./rewardOcrOnnx";
+import { rewardOcrOnnxAvailable } from "./rewardOcrOnnx";
+import { recognizeRewardStrip } from "./ocrProcess";
 import { SCANNER_TUNING } from "./rewardScannerSupport";
 import { detectRelicSelectionEra as detectRelicSelectionEraWithOcr } from "./rewardScannerEra";
 import {
@@ -66,7 +67,7 @@ export function setRelicItems(items: SortedItem[]): void {
 const eraOcr = createEraOcr({
   runOCR,
   runOCRBuffer,
-  recognizeStrip: recognizeRewardStripOnnx,
+  recognizeStrip: recognizeRewardStrip,
   stripAvailable: rewardOcrOnnxAvailable,
   readFile: (imagePath) => fs.readFileSync(imagePath),
 });

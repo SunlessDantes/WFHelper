@@ -6,7 +6,6 @@ import type { CaptureResult } from "../../services/screenCapture";
 import {
   hasLowConfidenceLine,
   LOW_CONFIDENCE_THRESHOLD,
-  recognizeStatArea,
   rivenOcrOnnxAvailable,
   type RivenOcrResult,
 } from "../../services/rivenOcrOnnx";
@@ -23,7 +22,7 @@ import {
   type RivenParseDiagnostics,
   type RivenStat,
 } from "./rivenScanText";
-import { loadSharp } from "../../services/sharpRuntime";
+import { recognizeRivenStatArea, rivenStatAreaRgba } from "../../services/ocrProcess";
 import { isKoreanClient } from "../../services/korean/koLocale";
 import { recognizeKoreanStatArea } from "../../services/korean/koRivenScan";
 
@@ -159,7 +158,6 @@ export async function recognizeRivenCardStats(
     return { text: "", titleText: "", footerText: "", stats: [], lowConfidence: false };
   }
 
-  const sharp = loadSharp();
   let bestResult: RivenOcrResult | null = null;
   let bestStats: RivenStat[] = [];
   let bestText = "";
@@ -193,25 +191,17 @@ export async function recognizeRivenCardStats(
       }
       const statAreaSize = scanImage.getSize();
       const statAreaPng = scanImage.toPNG();
-      let pipeline = sharp(statAreaPng);
-      if (upscaleFactor > 1) {
-        pipeline = pipeline.resize(
-          statAreaSize.width * upscaleFactor,
-          statAreaSize.height * upscaleFactor,
-          { kernel: "lanczos3" },
-        );
-      }
-      const { data: rgbaBuf, info: rgbaInfo } = await pipeline
-        .ensureAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
 
+      // One OCR call does the upscale and the read, so ocrMs covers both.
       const ocrStart = Date.now();
-      const ocrResult = await (isKoreanClient() ? recognizeKoreanStatArea : recognizeStatArea)(
-        rgbaBuf as Buffer,
-        rgbaInfo.width as number,
-        rgbaInfo.height as number,
-      );
+      const { width: statW, height: statH } = statAreaSize;
+      let ocrResult: RivenOcrResult;
+      if (isKoreanClient()) {
+        const rgba = await rivenStatAreaRgba(statAreaPng, statW, statH, upscaleFactor);
+        ocrResult = await recognizeKoreanStatArea(rgba.data, rgba.width, rgba.height);
+      } else {
+        ocrResult = await recognizeRivenStatArea(statAreaPng, statW, statH, upscaleFactor);
+      }
       ocrMs += Date.now() - ocrStart;
       ocrCalls += 1;
 

@@ -5,7 +5,8 @@ import {
   cropRect,
   detectRewardSlotLayoutCandidates,
 } from "./rewardScannerImage";
-import { recognizeRewardStripOnnx, rewardOcrOnnxAvailable } from "./rewardOcrOnnx";
+import { rewardOcrOnnxAvailable } from "./rewardOcrOnnx";
+import { recognizeRewardStrip } from "./ocrProcess";
 import {
   MAX_REWARD_SLOTS,
   rankRewardCandidatesDetailed,
@@ -331,7 +332,7 @@ async function readSlotTitle(
           ocrRewardRegion(cropPng, 0, 1, options, timeout),
         ])
       : Promise.resolve(["", "", ""]),
-    useOnnx ? recognizeRewardStripOnnx(cropPng) : Promise.resolve(null),
+    useOnnx ? recognizeRewardStrip(cropPng) : Promise.resolve(null),
     // Art behind a two-line Korean name defeats the binarized bands.
     useWindows && korean
       ? readKoreanStripInColor(cropPng, options.runOCRStructuredBuffer, timeout)
