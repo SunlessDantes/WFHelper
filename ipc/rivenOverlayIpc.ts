@@ -44,6 +44,7 @@ import { resolveWarframeUiScale } from "../services/eeLogPath";
 import { forceEndRivenSession, resumeRivenSession } from "../services/eeLogMonitor";
 import { isAllowedExternalHost } from "../config/runtime/security";
 import { getOverlayLocale } from "./overlayI18n";
+import { getRivenStatLabelMap, withLocalizedRivenStats } from "../services/rivenNames";
 import { localizeWfmExternalUrl } from "../services/spanish/wfmExternalUrl";
 import {
   OVERLAY_INTERACTION_MODE,
@@ -353,7 +354,8 @@ const CHOICE_RESCAN_DELAY_MS = 1200;
 
 // The reveal animation can outlast ROLL_SCAN_DELAY_MS on a slow machine.
 const ROLL_STALE_RESCAN_DELAY_MS = 1100;
-const MAX_ROLL_STALE_RESCANS = 2;
+// The reveal smoke can hide a card's title for several seconds; four tries still cover it.
+const MAX_ROLL_STALE_RESCANS = 4;
 
 let _rivenInitialStats: rivenScan.RivenStat[] = [];
 let _rivenNewRollStats: rivenScan.RivenStat[] = [];
@@ -407,9 +409,15 @@ function scoreRivenStatSimilarity(
   return score;
 }
 
+function localizeGradedResult<T extends { stats: { name: string }[] }>(result: T | null): T | null {
+  if (!result) return result;
+  const stats = withLocalizedRivenStats(result.stats);
+  return stats === result.stats ? result : ({ ...result, stats } as T);
+}
+
 function sendGradedInitialStats(): void {
   const graded = tryGradeStats(_rivenInitialStats);
-  if (graded) sendToRivenWindows(RIVEN_GRADING_INITIAL, graded);
+  if (graded) sendToRivenWindows(RIVEN_GRADING_INITIAL, localizeGradedResult(graded));
 }
 
 const SIMILAR_LISTING_COUNT = 30;
@@ -454,7 +462,13 @@ function sendWeaponEnrichment(): void {
     if (!_rivenWeaponName || _rivenWeaponName === "Riven") return;
     const isMelee = rivenDataSvc.isMeleeWeapon(_rivenWeaponName);
     const weaponInfo = rivenBestAttributes.getBestAttributes(_rivenWeaponName, isMelee);
-    if (weaponInfo) sendToRivenWindows(RIVEN_BEST_ATTRIBUTES, weaponInfo);
+    if (weaponInfo) {
+      const labels = getRivenStatLabelMap([...weaponInfo.positives, ...weaponInfo.negatives]);
+      sendToRivenWindows(
+        RIVEN_BEST_ATTRIBUTES,
+        Object.keys(labels).length > 0 ? { ...weaponInfo, labels } : weaponInfo,
+      );
+    }
   });
 
   const slug = rivenDataSvc.getRivenFamilySlug(_rivenWeaponName);
@@ -478,7 +492,13 @@ function sendWeaponEnrichment(): void {
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
       // An empty pool is sent too: it is the real "no listings" answer and clears an earlier notice.
       const pool = wfmRivenSearch.similarListingPool(result.listings, SIMILAR_LISTING_COUNT);
-      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, gradeSimilarPool(pool, startedWeapon));
+      const gradedPool = gradeSimilarPool(pool, startedWeapon);
+      const localizedPool = gradedPool.map((listing) => {
+        if (!Array.isArray(listing.stats) || listing.stats.length === 0) return listing;
+        const stats = withLocalizedRivenStats(listing.stats);
+        return stats === listing.stats ? listing : { ...listing, stats };
+      });
+      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, localizedPool);
     })
     .catch((err) => {
       log.warn("[WfmRivenSearch] search failed:", String(err));
@@ -698,7 +718,10 @@ function triggerRollScan(delayMs = ROLL_SCAN_DELAY_MS): void {
       const leftGraded = tryGradeStats(leftStats);
       const rightGraded = tryGradeStats(rightStats);
       if (leftGraded || rightGraded) {
-        sendToRivenWindows(RIVEN_GRADING_ROLL, { left: leftGraded, right: rightGraded });
+        sendToRivenWindows(RIVEN_GRADING_ROLL, {
+          left: localizeGradedResult(leftGraded),
+          right: localizeGradedResult(rightGraded),
+        });
       }
     } catch (err) {
       log.warn("[RivenScan] roll scan failed:", String(err));

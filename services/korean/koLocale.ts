@@ -3,6 +3,7 @@
 // without importing the item database.
 
 import { getGameLocale } from "../gameLocale";
+import { getRewardOcrLanguage } from "../ocrLanguage";
 import { containsHangul } from "./hangul";
 
 export function isKoreanClient(): boolean {
@@ -15,7 +16,8 @@ export function isKoreanRewardScan(): boolean {
 
 /** Windows OCR language list; null keeps the engine default (en-US). */
 export function rewardOcrLanguages(): string[] | null {
-  return isKoreanRewardScan() ? ["ko"] : null;
+  const language = getRewardOcrLanguage();
+  return language ? [language] : null;
 }
 
 /** On the Korean client a one-syllable Hangul word is a name part, not OCR noise. */

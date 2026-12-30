@@ -1,3 +1,4 @@
+import { translateTurkishRivenText } from "../../config/shared/turkishRivenText";
 import { getGameLocale } from "../../services/gameLocale";
 import { levenshteinDistance } from "../../services/rewardScannerUtils";
 import {
@@ -164,11 +165,17 @@ function isSpanishClient(): boolean {
   return getGameLocale() === "es";
 }
 
+function isTurkishClient(): boolean {
+  return getGameLocale() === "tr";
+}
+
 function preprocessOcrText(raw: string): string {
-  let text = (isSpanishClient() ? translateSpanishRivenText(raw) : raw).replace(
-    TRAIT_LOCK_TAIL,
-    "$1",
-  );
+  const source = isSpanishClient()
+    ? translateSpanishRivenText(raw)
+    : isTurkishClient()
+      ? translateTurkishRivenText(raw)
+      : raw;
+  let text = source.replace(TRAIT_LOCK_TAIL, "$1");
   // The padlock leading a locked stat can read as a digit ("8 +99,5%"); glued to a
   // multiplier, "8x1,51" collapsed to "81.51" and the stat lost its value.
   text = text.replace(/^\d(?=x\s*\d)/gim, "");
@@ -360,6 +367,12 @@ const STAT_NAME_WORDS: ReadonlySet<string> = new Set([
   "ataques",
   "pesados",
 ]);
+
+function isBareWeaponTitle(line: string): boolean {
+  if (/[+\-\u2013%\d]/.test(line)) return false;
+  const words = line.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  return words.some((word) => !STAT_NAME_WORDS.has(word));
+}
 
 function hasTitleAboveStats(cleaned: string): boolean {
   for (const line of cleaned.split(/\r?\n/)) {
@@ -703,6 +716,10 @@ function parseStatsFromLines(text: string, dropped?: string[]): RivenStat[] {
           extracted = suffixExtracted;
         }
       }
+
+      // A title such as "Dual Heat Swords" spells a stat but carries no sign, digit or
+      // stat-only wording; it is not a valueless roll line.
+      if ((extracted?.value ?? null) === null && isBareWeaponTitle(line)) continue;
 
       const positive = extracted?.positive ?? true;
       let value = extracted?.value ?? null;

@@ -31,7 +31,31 @@ export function cleanStatLabel(raw: string): string {
     .trim();
 }
 
-function buildNames(): Record<string, string> {
+// Turkish puts the percent sign before the placeholder ("%|val| Kritik Şans"),
+// glues the seconds unit to it ("|val|sn Kombo Süresi") and closes faction stats
+// with a verb ("Grineer'a |val| Hasar verir").
+const TURKISH_PLACEHOLDER = /%?\s*\|[A-Za-z0-9_]+\|\s*(?:sn|s)?/g;
+const TURKISH_TRAILING_VERB = /\s+verir$/i;
+const TURKISH_LABEL_OVERRIDES: Readonly<Record<string, string>> = Object.freeze({
+  SlideAttackCritChanceMod: "Kayarak Saldırı Kritik Şansı",
+});
+
+export function cleanTurkishStatLabel(raw: string): string {
+  const cleaned = raw
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s*[(（].*?[)）]/g, "")
+    .replace(TURKISH_PLACEHOLDER, " ")
+    .replace(/%/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(TURKISH_TRAILING_VERB, "")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned.charAt(0).toLocaleUpperCase("tr-TR") + cleaned.slice(1);
+}
+
+function buildNames(locale: string): Record<string, string> {
+  const clean = locale === "tr" ? cleanTurkishStatLabel : cleanStatLabel;
   let mods: Record<string, RivenModExport> = {};
   let english: Readonly<Record<string, string>> = {};
   try {
@@ -57,7 +81,10 @@ function buildNames(): Record<string, string> {
       const tag = typeof entry.tag === "string" ? entry.tag : "";
       const locTag = entry.upgradeValues?.[0]?.locTag;
       if (!tag || typeof locTag !== "string") continue;
-      const localized = cleanStatLabel(localizeName(locTag, ""));
+      const localized =
+        locale === "tr" && TURKISH_LABEL_OVERRIDES[tag]
+          ? TURKISH_LABEL_OVERRIDES[tag]
+          : clean(localizeName(locTag, ""));
       if (!localized) continue;
       // Both lookups hand back the bare tag for a stat they do not know.
       for (const label of [getStatDisplayName(tag, melee), statTagToDisplayName(tag, melee)]) {
@@ -78,10 +105,41 @@ export function getRivenStatNames(): Record<string, string> {
   if (locale === DEFAULT_GAME_LOCALE) return {};
   let names = cache.get(locale);
   if (!names) {
-    names = buildNames();
+    names = buildNames(locale);
     cache.set(locale, names);
   }
   return names;
+}
+
+/** Attaches the game-language label to riven stats without touching the English
+ *  `name` that grading, matching and WFM speak. Returns the input unchanged under
+ *  English or when nothing has a label. */
+export function withLocalizedRivenStats<T extends { name: string }>(
+  stats: readonly T[],
+): Array<T & { displayName?: string }> {
+  const names = getRivenStatNames();
+  if (Object.keys(names).length === 0) return stats as Array<T & { displayName?: string }>;
+  let changed = false;
+  const localized = stats.map((stat) => {
+    const displayName = names[stat.name.toLowerCase()];
+    if (!displayName || displayName === stat.name) {
+      return stat as T & { displayName?: string };
+    }
+    changed = true;
+    return { ...stat, displayName };
+  });
+  return changed ? localized : (stats as Array<T & { displayName?: string }>);
+}
+
+/** Display labels for a short list of English stat names (overlay chips). */
+export function getRivenStatLabelMap(names: readonly string[]): Record<string, string> {
+  const known = getRivenStatNames();
+  const labels: Record<string, string> = {};
+  for (const name of names) {
+    const label = known[name.toLowerCase()];
+    if (label && label !== name) labels[name] = label;
+  }
+  return labels;
 }
 
 /** Empty under English. Not cached: the item database may still be loading on

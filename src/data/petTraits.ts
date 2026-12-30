@@ -10,6 +10,7 @@ interface PetTraitName {
   ja?: string;
   zh: string;
   ko?: string;
+  tr: string;
 }
 
 interface PetColorTrait {

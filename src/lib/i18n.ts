@@ -5,7 +5,7 @@ import { OVERLAY_LOCALE_UPDATED } from "../../config/shared/ipcChannels.js";
 
 type MessageParamValue = string | number;
 type MessageParams = Record<string, MessageParamValue>;
-export type LocaleCode = "en" | "de" | "es" | "ja" | "zh" | "ko";
+export type LocaleCode = "en" | "de" | "es" | "ja" | "zh" | "ko" | "tr";
 type LocaleDictionary = Partial<Record<MessageKey, string>>;
 export type Translator = (key: MessageKey, params?: MessageParams) => string;
 
@@ -16,6 +16,7 @@ export const LOCALE_OPTIONS: ReadonlyArray<{ code: LocaleCode; label: string }> 
   { code: "ja", label: "日本語" },
   { code: "zh", label: "简体中文" },
   { code: "ko", label: "한국어" },
+  { code: "tr", label: "Türkçe" },
 ];
 
 const LOCALE_STORAGE_KEY = "app-language";
@@ -28,6 +29,7 @@ const LOADERS: Record<Exclude<LocaleCode, "en">, () => Promise<LocaleDictionary>
   ja: () => import("../i18n/ja.json").then((module) => module.default),
   zh: () => import("../i18n/zh.json").then((module) => module.default),
   ko: () => import("../i18n/ko.json").then((module) => module.default),
+  tr: () => import("../i18n/tr.json").then((module) => module.default),
 };
 
 const dictionaries = writable<Partial<Record<LocaleCode, LocaleDictionary>>>({ en });
