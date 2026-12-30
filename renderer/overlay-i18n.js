@@ -1,5 +1,6 @@
 (function () {
   let messages = {};
+  let statNames = {};
   let locale = "en";
   let pushed = false;
   const listeners = new Set();
@@ -37,6 +38,7 @@
     const nextMessages = next.messages;
     if (!nextMessages || typeof nextMessages !== "object") return false;
     messages = nextMessages;
+    statNames = next.statNames || {};
     if (typeof next.locale === "string" && next.locale) locale = next.locale;
     document.documentElement.lang = locale;
     applyMarkup();
@@ -85,5 +87,10 @@
     return locale;
   }
 
-  window.overlayI18n = { t, apply, onApply, load, getLocale };
+  /** The game-language name of a riven stat, or null when the game runs in English. */
+  function statName(name) {
+    return statNames[String(name || "").toLowerCase()] || null;
+  }
+
+  window.overlayI18n = { t, apply, onApply, load, getLocale, statName };
 })();

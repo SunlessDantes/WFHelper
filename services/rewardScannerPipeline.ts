@@ -19,6 +19,7 @@ import {
   type SlotScanStats,
   type StructuredOcrBufferRunner,
 } from "./rewardScannerSlotScan";
+import type { JaRewardEntry } from "./rewardScanTextJa";
 import { CROP_PRESETS, SCANNER_TUNING } from "./rewardScannerSupport";
 import { round4, yieldToEventLoop } from "./rewardScannerUtils";
 
@@ -46,6 +47,8 @@ interface RewardScanPipelineOptions {
   settings: RewardScanSettings;
   runOCRStructuredBuffer: StructuredOcrBufferRunner;
   reader?: RewardReader;
+  /** The rewards under their Japanese names; set only while the game runs in Japanese. */
+  japaneseRewards?: readonly JaRewardEntry<SortedItem>[];
 }
 
 type Screenshot = CaptureResult | PreCaptureResult;
@@ -245,6 +248,7 @@ export async function runRewardScanPipeline({
   settings,
   runOCRStructuredBuffer,
   reader,
+  japaneseRewards,
 }: RewardScanPipelineOptions): Promise<{
   items: SortedItem[];
   meta: Record<string, unknown>;
@@ -301,6 +305,7 @@ export async function runRewardScanPipeline({
       ocrTimeoutMs: settings.ocrTimeoutMs,
       runOCRStructuredBuffer,
       reader,
+      japaneseRewards,
       warframeUiScale: settings.warframeUiScale,
       stats: slotStats,
     },

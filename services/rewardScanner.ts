@@ -12,6 +12,9 @@ import {
 } from "./rewardScannerPipeline";
 import type { SortedItem } from "./rewardScannerMatch";
 import { hasQuantityPrefix, stripQuantityPrefix } from "../config/shared/quantityPrefix";
+import { getGameLocale } from "./gameLocale";
+import { localizedNameFields } from "./itemDatabase";
+import { fallbackJaRewardNames, toJaRewardEntry, type JaRewardEntry } from "./rewardScanTextJa";
 import type { RewardReader } from "./rewardScannerSlotScan";
 import { REFERENCE_WARFRAME_UI_SCALE } from "../config/runtime/overlaySettings";
 
@@ -37,6 +40,8 @@ const { runOCR, runOCRBuffer, runOCRStructuredBuffer } = createRewardOcrRunner({
 let relicItems: SortedItem[] = [];
 let sortedItems: SortedItem[] = [];
 
+let japaneseRewards: JaRewardEntry<SortedItem>[] | null = null;
+
 // The card prints the game-language name, so each localized reward also enters the
 // pool under it; scan results are handed back under the English join key.
 function gameLanguageAlias(item: SortedItem): SortedItem | null {
@@ -58,9 +63,36 @@ export function setRelicItems(items: SortedItem[]): void {
   relicItems = Array.isArray(items) ? items : [];
   const aliases = relicItems.map(gameLanguageAlias).filter((item) => item !== null);
   sortedItems = [...relicItems, ...aliases].sort((a, b) => b.name.length - a.name.length);
+  japaneseRewards = null;
   log.info(
     `[RewardScanner] Item list updated: ${relicItems.length} items, ${aliases.length} localized`,
   );
+}
+
+/**
+ * The rewards under the names a Japanese client shows, or undefined while the game is not
+ * Japanese. A reward the name table lacks (a Prime newer than it) is named from its English.
+ */
+function getJapaneseRewards(): JaRewardEntry<SortedItem>[] | undefined {
+  if (getGameLocale() !== "ja") return undefined;
+  if (japaneseRewards) return japaneseRewards;
+
+  let localizedCount = 0;
+  const entries = relicItems.flatMap((item) => {
+    const uniqueName = typeof item.uniqueName === "string" ? item.uniqueName : null;
+    const localized = localizedNameFields(uniqueName, item.name).displayName;
+    if (localized) localizedCount++;
+    const names = localized ? [localized] : fallbackJaRewardNames(item.name);
+    return names.map((jaName) => toJaRewardEntry(item, jaName, item.name));
+  });
+  // Nothing localized means the item database was not ready yet; build again next scan.
+  if (localizedCount > 0) {
+    japaneseRewards = entries;
+    log.info(
+      `[RewardScanner] Japanese reward names: ${entries.length} (${localizedCount} localized)`,
+    );
+  }
+  return entries;
 }
 
 const eraOcr = createEraOcr({
@@ -99,6 +131,7 @@ export async function scanRewardsDetailed(
     runOCRStructuredBuffer,
     // Windows OCR does not exist off-Windows; pin the cross-platform onnx reader.
     reader: process.platform === "win32" ? scanOptions?.reader : "onnx",
+    japaneseRewards: process.platform === "win32" ? getJapaneseRewards() : undefined,
   });
   return result && { ...result, items: result.items.map(toEnglishName) };
 }

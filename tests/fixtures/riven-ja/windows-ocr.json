@@ -1,0 +1,605 @@
+[
+  {
+    "card": 0,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Combo Duration",
+        "+11.7"
+      ],
+      [
+        "Status Chance",
+        "-50.1"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ホ コ ン ホ 持 続 時 間 + 11.7 秒 -50.1 % 状 態 異 常 確 率 MR12 0 24",
+      "x1-inv": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ホ コ ン ホ 持 続 時 間 + 11.7 秒 -50.1 % 状 態 異 常 確 率 MR12 0 24",
+      "x2": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ボ コ ン ボ 持 続 時 間 + 11.7 秒 -50.1 状 態 異 常 確 率 MR12 0 24",
+      "x2-inv": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ボ コ ン ボ 持 続 時 間 + 11.7 秒 -50.1 状 態 異 常 確 率 MR12 0 24",
+      "x3": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ボ コ ン ボ 持 続 時 間 + 11.7 秒 -50.1 状 態 異 常 確 率 MR12 0 24",
+      "x3-inv": "Ceramic Dagger Paranem 6 + 39.8 初 期 コ ン ボ コ ン ボ 持 続 時 間 + 11.7 秒 -50.1 状 態 異 常 確 率 MR12 0 24"
+    }
+  },
+  {
+    "card": 1,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Critical Damage",
+        "+121.9"
+      ],
+      [
+        "Slide Attack",
+        "-68"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 % ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -6896 MR12 0 28",
+      "x1-inv": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 % ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -6896 MR12 0 28",
+      "x2": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 % ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -68 MR12 028",
+      "x2-inv": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 % ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -68 MR12 0 28",
+      "x3": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 % ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -68 MR12 0 28",
+      "x3-inv": "Ceramic Dagger Paratis 6 + 39.8 初 期 コ ン ボ + 121.9 ク リ テ ィ カ ル ダ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -68 MR12 0 28"
+    }
+  },
+  {
+    "card": 2,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Slide Attack",
+        "+167.7"
+      ],
+      [
+        "Chance to Gain Combo Count",
+        "-61.8"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 % コ ン ホ カ ウ ン タ ー を 得 る 確 率 -61.896 MR12 0 29",
+      "x1-inv": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 % コ ン ホ カ ウ ン タ ー を 得 る 確 率 -61.896 MR12 0 29",
+      "x2": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 コ ン ボ カ ウ ン タ ー を 得 る 確 率 -61.8 MR12 0 29",
+      "x2-inv": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 コ ン ボ カ ウ ン タ ー を 得 る 確 率 -61.8 MR12 0 29",
+      "x3": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 コ ン ボ カ ウ ン タ ー を 得 る 確 率 -61.8 MR12 0 29",
+      "x3-inv": "Ceramic Dagger Paranent 6 + 39.8 初 期 コ ン ボ ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 167.7 コ ン ボ カ ウ ン タ ー を 得 る 確 率 -61.8 MR12 0 29"
+    }
+  },
+  {
+    "card": 3,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Damage to Grineer",
+        "x1.72"
+      ],
+      [
+        "Finisher Damage",
+        "-66"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 。 / 。 追 撃 ダ メ ー ジ MR 12 0 30",
+      "x1-inv": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 。 / 。 追 撃 ダ メ ー ジ MR 12 0 30",
+      "x2": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 % 追 撃 ダ メ ー ジ MR12 0 30",
+      "x2-inv": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 追 撃 ダ メ ー ジ MR12 0 30",
+      "x3": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 追 撃 ダ メ ー ジ MR12 0 30",
+      "x3-inv": "Ceramic Dagger Paracon 6 + 39.8 初 期 コ ン ボ 対 グ リ ニ ア ダ メ ー ジ : xl. 72 -66 追 撃 ダ メ ー ジ MR12 0 30"
+    }
+  },
+  {
+    "card": 4,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Status Duration",
+        "+136.7"
+      ],
+      [
+        "Attack Speed",
+        "-35.7"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 136.7 % 状 態 異 常 の 持 続 時 間 -35.7 % 攻 撃 速 度 MR12 031",
+      "x1-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 136.7 % 状 態 異 常 の 持 続 時 間 -35.7 % 攻 撃 速 度 MR12 031",
+      "x2": "3 -35.7 攻 撃 速 度 時 間 + 136.7 状 態 異 常 の 持 続 6 + 39.8 初 期 コ ン ボ Parades Ceramic Dagger MR12 031",
+      "x2-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 136.7 状 態 異 常 の 持 続 時 間 -35.7 攻 撃 速 度 MR12 031",
+      "x3": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 136.7 状 態 異 常 の 持 続 時 間 -35.7 攻 撃 速 度 MR12 031",
+      "x3-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 136.7 % 状 態 異 常 の 持 続 時 間 -35.7 攻 撃 速 度 MR12 031"
+    }
+  },
+  {
+    "card": 5,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Finisher Damage",
+        "+167.7"
+      ],
+      [
+        "Status Duration",
+        "-62"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ポ + 167.7 % 追 撃 ダ メ ー ジ -62 % 状 態 異 常 の 持 続 時 MR 12 0 32",
+      "x1-inv": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ポ + 167.7 追 撃 ダ メ ー ジ -62 % 状 態 異 常 の 持 続 時 MR12 0 32",
+      "x2": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ボ + 167.7 追 撃 ダ メ ー ジ -62 状 態 異 常 の 持 続 時 MR12 0 32",
+      "x2-inv": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ボ + 167.7 追 撃 ダ メ ー ジ -62 % 状 態 異 常 の 持 続 時 MR12 0 32",
+      "x3": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ボ + 167.7 追 撃 ダ メ ー ジ -62 状 態 異 常 の 持 続 時 MR12 0 32",
+      "x3-inv": "Ceramic Dagger Paracta 6 + 39.8 初 期 コ ン ボ + 167.7 追 撃 ダ メ ー ジ -62 状 態 異 常 の 持 続 時 MR12 0 32"
+    }
+  },
+  {
+    "card": 6,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Electricity",
+        "+131"
+      ],
+      [
+        "Critical Chance",
+        "-113.8"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Paratio 6 + 39.8 初 期 コ ン ボ + 13196 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33",
+      "x1-inv": "Ceramic Dagger Paratio 6 + 39.8 初 期 コ ン ボ + 13196 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33",
+      "x2": "Ceramic Dagger Parati0 6 + 39.8 初 期 コ ン ボ + 131 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33",
+      "x2-inv": "Ceramic Dagger Parati0 6 + 39.8 初 期 コ ン ボ + 131 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33",
+      "x3": "Ceramic Dagger Paratio 6 + 39.8 初 期 コ ン ボ + 131 チ 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33",
+      "x3-inv": "Ceramic Dagger Paratio 6 + 39.8 初 期 コ ン ボ + 131 チ 電 気 -113.8 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 33"
+    }
+  },
+  {
+    "card": 7,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Status Duration",
+        "+137"
+      ],
+      [
+        "Critical Damage",
+        "-52.2"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 137 。 / 0 状 態 異 常 の 持 続 時 -52.20 / 0 ク リ テ ィ カ ル ダ メ MR 12 0 34",
+      "x1-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 1370 / 0 状 態 異 常 の 持 続 時 -52.20 / 0 ク リ テ ィ カ ル ダ メ MR 12 0 34",
+      "x2": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 137 % 状 態 異 常 の 持 続 時 -52.2 ク リ テ ィ カ ル ダ メ MR12 0 34",
+      "x2-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 137 % 状 態 異 常 の 持 続 時 -52.2 ク リ テ ィ カ ル ダ メ MR12 0 34",
+      "x3": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 137 % 状 態 異 常 の 持 続 時 -52.2 ク リ テ ィ カ ル ダ メ 日 MR12 0 34",
+      "x3-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 137 % 状 態 異 常 の 持 続 時 -52.2 ク リ テ ィ カ ル ダ メ 日 MR12 0 34"
+    }
+  },
+  {
+    "card": 8,
+    "expect": [
+      [
+        "Puncture",
+        "+136.6"
+      ],
+      [
+        "Melee Damage",
+        "+187.9"
+      ],
+      [
+        "Range",
+        "+2.3"
+      ],
+      [
+        "Finisher Damage",
+        "-110.4"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Locti-insiata + 136.6 % ン 貫 通 + 187.9 % 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 % 追 撃 ダ メ ー ジ MR12 015",
+      "x1-inv": "Ceramic Dagger Locti-insiata + 136.6 % ン 貫 通 + 187.9 % 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 % 追 撃 ダ メ ー ジ MR12 015",
+      "x2": "Ceramic Dagger Locti-insiata + 136.6 ン 貫 通 + 187.9 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 追 撃 ダ メ ー ジ MR12 0 15",
+      "x2-inv": "Ceramic Dagger Locti-insiata + 136.6 ン 貫 通 + 187.9 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 追 撃 ダ メ ー ジ MR12 0 15",
+      "x3": "Ceramic Dagger Locti-insiata + 136.6 % ン 貫 通 + 187.9 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 追 撃 ダ メ ー ジ MR12 015",
+      "x3-inv": "Ceramic Dagger Locti-insiata + 136.6 ン 貫 通 + 187.9 近 接 ダ メ ー ジ + 2.3 範 囲 -110.4 % 追 撃 ダ メ ー ジ MR12 015"
+    }
+  },
+  {
+    "card": 9,
+    "expect": [
+      [
+        "Electricity",
+        "+100.2"
+      ],
+      [
+        "Toxin",
+        "+106.6"
+      ],
+      [
+        "Critical Chance",
+        "+214.9"
+      ],
+      [
+        "Damage to Infested",
+        "x0.58"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Crita-toxit10 + 100.2 % 多 電 気 + 106.6 % の 毒 + 214.9 % ク リ テ ィ カ ル 率 ヘ ビ ー 攻 撃 は 2 倍 ) , 染 体 ダ メ ー ジ : x0.58 , MR12 016",
+      "x1-inv": "Ceramic Dagger Crita-toxit10 + 100.2 % 多 電 気 + 106.6 % の 毒 + 214.9 % ク リ テ ィ カ ル 率 ヘ ビ ー 攻 撃 は 2 倍 ) , 染 体 ダ メ ー ジ : x0.58 ! MR12 016",
+      "x2": "Ceramic Dagger Crita-toxit10 + 100.2 電 気 + 106.6 、 翁 毒 + 214.9 % ク リ テ ィ カ ル 率 ヘ ビ ー 攻 撃 は 2 倍 ) 、 , 、 染 体 ダ メ ー ジ : xO. 58 MR12 0 16",
+      "x2-inv": "Ceramic Dagger Crita-toxit10 + 100.2 電 気 + 106.6 、 翁 毒 + 214.9 % ク リ テ ィ カ ル 率 ヘ ビ ー 攻 撃 は 2 倍 ) 、 , 、 染 体 ダ メ ー ジ : xO. 58 MR12 0 16",
+      "x3": "Ceramic Dagger Crita-toxit10 + 100.2 電 気 + 106.6 の 毒 + 214.9 % ク リ テ ィ カ ル 率 ビ ー 攻 撃 は 2 倍 ) 忘 染 体 ダ メ ー ジ : x0.58 : MR12 016",
+      "x3-inv": "Ceramic Dagger Crita-toxit10 + 100.2 電 気 + 106.6 の 毒 + 214.9 % ク リ テ ィ カ ル 率 ビ ー 攻 撃 は 2 倍 ) 鳬 、 染 体 ダ メ ー ジ : x0.58 : MR12 016"
+    }
+  },
+  {
+    "card": 10,
+    "expect": [
+      [
+        "Damage to Corpus",
+        "x1.5"
+      ],
+      [
+        "Heat",
+        "+97.5"
+      ],
+      [
+        "Toxin",
+        "+101.5"
+      ],
+      [
+        "Damage to Grineer",
+        "x0.61"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagker Toxi-mantip a 対 コ ー パ ス ダ メ ー ジ : xl. 5 + 97.5 % 火 炎 + 101.5 % の 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 017",
+      "x1-inv": "Ceramic Dagker Toxi-mantip a 対 コ ー パ ス ダ メ ー ジ : xl. 5 + 97.5 % 火 炎 + 101.596 の 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 017",
+      "x2": "Ceramic Dagker Toxi-mantip a 対 コ ー バ ス ダ メ ー ジ : xl. 5 + 97.5 火 炎 + 101.5 の 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 0 17",
+      "x2-inv": "Ceramic Dagker Toxi-mantip a 対 コ ー バ ス ダ メ ー ジ : xl. 5 + 97.5 火 炎 + 101.5 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 0 17",
+      "x3": "Ceramic Dagwr Toxi-mantip a 対 コ ー バ ス ダ メ ー ジ : xl. 5 + 97.5 火 炎 + 101.5 % の 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 017",
+      "x3-inv": "Ceramic Dagwr Toxi-mantip a 対 コ ー バ ス ダ メ ー ジ : xl. 5 + 97.5 火 炎 + 101.5 % の 毒 対 グ リ ニ ア ダ メ ー ジ : x0.61 MR12 017"
+    }
+  },
+  {
+    "card": 11,
+    "expect": [
+      [
+        "Initial Combo",
+        "+39.8"
+      ],
+      [
+        "Status Duration",
+        "+156.7"
+      ],
+      [
+        "Damage to Infested",
+        "x0.74"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 % 状 態 異 常 の 持 続 時 間 、 対 感 染 体 ダ メ ー ジ : x0.7 拿 MR12 019",
+      "x1-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 % 状 態 異 常 の 持 続 時 間 、 対 感 染 体 ダ メ ー ジ : x0.74 , 拿 MR12 019",
+      "x2": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 状 態 異 常 の 持 続 時 間 感 染 体 ダ メ ー ジ : x0.7 を MR12 0 19",
+      "x2-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 状 態 異 常 の 持 続 時 間 感 染 体 ダ メ ー ジ : x0.7 を MR12 0 19",
+      "x3": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 状 態 異 常 の 持 続 時 間 寸 感 染 体 ダ メ ー ジ : x0.74 MR12 019",
+      "x3-inv": "Ceramic Dagger Parades 6 + 39.8 初 期 コ ン ボ + 156.7 状 態 異 常 の 持 続 時 間 寸 感 染 体 ダ メ ー ジ : x0.74 , MR12 019"
+    }
+  },
+  {
+    "card": 12,
+    "expect": [
+      [
+        "Slide Attack",
+        "+116.1"
+      ],
+      [
+        "Critical Chance",
+        "+155.1"
+      ],
+      [
+        "Electricity",
+        "+74.3"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Daper ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.10 / 。 + 155.1 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 % 電 気 MR12 0 2",
+      "x1-inv": "Ceramic Daper ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.10 / 。 + 155.1 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 % 電 気 MR12 0 2",
+      "x2": "Ceramic Dagger Pleci-critat10 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.1 + 155.1 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 チ 電 気 MR12 0 2",
+      "x2-inv": "Ceramic Dagger Pleci-critat10 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.1 + 155.1 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 チ 電 気 MR12 0 2",
+      "x3": "Ceramic Dagger Pleci-critat10 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.1 + 155.1 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 チ 電 気 MR12 0 2",
+      "x3-inv": "Ceramic Dagger Pleci-critat10 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 116.1 + 155.1 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) + 74.3 チ 電 気 MR12 0 2"
+    }
+  },
+  {
+    "card": 13,
+    "expect": [
+      [
+        "Status Chance",
+        "+141.6"
+      ],
+      [
+        "Critical Chance",
+        "+275.6"
+      ],
+      [
+        "Slide Attack",
+        "-70.7"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger vexacron + 141.6 % 状 態 異 常 確 率 + 275.6 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 % MR12 0 3",
+      "x1-inv": "Ceramic Dagger vexacron + 141.6 % 状 態 異 常 確 率 + 275.6 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 % MR12 0 3",
+      "x2": "Ceramic Dagger exacron + 141.6 状 態 異 常 確 率 + 275.6 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 % MR12 0 3",
+      "x2-inv": "Ceramic Dagger exacron + 141.6 状 態 異 常 確 率 + 275.6 % ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 MR12 0 3",
+      "x3": "Ceramic Dagger Éexacron + 141.6 状 態 異 常 確 率 + 275.6 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 MR12 0 3",
+      "x3-inv": "Ceramic Dagger Éexacron + 141.6 状 態 異 常 確 率 + 275.6 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 -70.7 MR12 0 3"
+    }
+  },
+  {
+    "card": 14,
+    "expect": [
+      [
+        "Additional Combo Count Chance",
+        "+66.6"
+      ],
+      [
+        "Slide Attack",
+        "+142.2"
+      ],
+      [
+        "Status Chance",
+        "+106"
+      ],
+      [
+        "Damage to Infested",
+        "x0.63"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Pleci-hexanus + 66.6 % 追 加 コ ン ボ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 % + 106 % 状 態 異 常 確 率 、 対 感 染 体 ダ メ ー ジ : x0. MR12 0 6",
+      "x1-inv": "Ceramic Dagger Pleci-hexanus + 66.6 % 追 加 コ ン ボ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 % + 106 % 状 態 異 常 確 率 、 対 感 染 体 ダ メ ー ジ : x0. MR12 0 6",
+      "x2": "Ceramic Dagger pleci-hexanus + 66.6 追 加 コ ン ボ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 + 106 状 態 異 常 確 率 感 染 体 ダ メ ー ジ : x0.631 MR12 0 6",
+      "x2-inv": "Ceramic Dagger pleci-hexanus + 66.6 追 加 コ ン ボ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 + 106 状 態 異 常 確 率 感 染 体 ダ メ ー ジ : x0. 鱧 MR12 0 6",
+      "x3": "Ceramic Dagger Pleci-hexanus + 66.6 追 加 コ ン ポ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 + 106 状 態 異 常 確 率 感 染 体 ダ メ ー ジ : x0. MR12 0 6",
+      "x3-inv": "Ceramic Dagger Pleci-hexanus + 66.6 追 加 コ ン ボ カ ウ ン ト 率 ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 142.2 + 106 状 態 異 常 確 率 感 染 体 ダ メ ー ジ : x0. MR12 0 6"
+    }
+  },
+  {
+    "card": 15,
+    "expect": [
+      [
+        "Slide Attack",
+        "+110.7"
+      ],
+      [
+        "Heavy Attack Efficiency",
+        "+63.2"
+      ],
+      [
+        "Damage to Grineer",
+        "x1.4"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 % + 63.2 % ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5",
+      "x1-inv": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 % + 63.2 % ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5",
+      "x2": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 + 63.2 ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5",
+      "x2-inv": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 + 63.2 ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5",
+      "x3": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 + 63.2 ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5",
+      "x3-inv": "Ceramic Dagger PIeci-argius ス ラ イ ド 攻 撃 の ク リ テ ィ カ ル 率 + 110.7 + 63.2 ヘ ビ ー 攻 撃 効 率 対 グ リ ニ ア ダ メ ー ジ : xl. 4 MR12 0 5"
+    }
+  },
+  {
+    "card": 16,
+    "expect": [
+      [
+        "Heat",
+        "+132.3"
+      ],
+      [
+        "Heavy Attack Efficiency",
+        "+102.6"
+      ],
+      [
+        "Puncture",
+        "-72.3"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger lgnius + 132.3 % 火 炎 + 102.696 ヘ ビ ー 攻 撃 効 率 -72.3 % ン 貫 通 MR12 011",
+      "x1-inv": "Ceramic Dagger lgnius + 132.3 % 火 炎 + 102.696 ヘ ビ ー 攻 撃 効 率 -72.3 % ン 貫 通 MR 12 011",
+      "x2": "Ceramic Dagger lgnius + 132.3 火 炎 + 102.6 ヘ ビ ー 攻 撃 効 率 -72.3 ン 貫 通 MR12 0 11",
+      "x2-inv": "Ceramic Dagger lgnius + 132.3 火 炎 + 102.6 ヘ ビ ー 攻 撃 効 率 -72.3 ン 貫 通 MR12 0 11",
+      "x3": "Ceramic Dagger lgnius + 132.3 火 炎 + 102.6 ヘ ビ ー 攻 撃 効 率 -72.3 ン 貫 通 MR12 011",
+      "x3-inv": "Ceramic Dagger lgnius + 132.3 火 炎 + 102.6 ヘ ビ ー 攻 撃 効 率 -72.3 ン 貫 通 MR12 011"
+    }
+  },
+  {
+    "card": 17,
+    "expect": [
+      [
+        "Electricity",
+        "+96"
+      ],
+      [
+        "Puncture",
+        "+134.2"
+      ],
+      [
+        "Toxin",
+        "+100.1"
+      ],
+      [
+        "Heavy Attack Efficiency",
+        "-61.1"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger lnsi-toxit10 + 96 % 多 電 気 + 134.2 % ン 貫 通 + 100.1 % の 毒 、 -61.196 ヘ ビ ー 攻 撃 効 率 MR12 013",
+      "x1-inv": "Ceramic Dagger lnsi-toxit10 + 96 % 多 電 気 + 134.2 % ン 貫 通 + 100.196 至 毒 、 -61.196 ヘ ビ ー 攻 撃 効 率 MR12 013",
+      "x2": "Ceramic Dagger lnsi-toxit10 + 96 チ 電 気 + 134.2 ン 貫 通 + 100.1 の 毒 、 -61 ユ ヘ ビ ー 攻 撃 効 率 MR12 0 13",
+      "x2-inv": "Ceramic Dagger lnsi-toxit10 + 96 チ 電 気 + 134.2 ン 貫 通 + 100.1 % の 毒 、 -61 ユ ヘ ビ ー 攻 撃 効 率 MR12 0 13",
+      "x3": "Ceramic Dagger lnsi-toxit10 + 96 チ 電 気 + 134.2 ン 貫 通 + 100.1 の 毒 、 -61.1 ヘ ビ ー 攻 撃 効 率 MR12 013",
+      "x3-inv": "Ceramic Dagger lnsi-toxit10 + 96 チ 電 気 + 134.2 ン 貫 通 + 100.1 の 毒 、 -61.1 ヘ ビ ー 攻 撃 効 率 MR12 013"
+    }
+  },
+  {
+    "card": 18,
+    "expect": [
+      [
+        "Critical Damage",
+        "+138.5"
+      ],
+      [
+        "Melee Damage",
+        "+268"
+      ],
+      [
+        "Critical Chance",
+        "-116.5"
+      ]
+    ],
+    "ocr": {
+      "x1": "Ceramic Dagger Visitis + 138.5 % ク リ テ ィ カ ル ダ + 268 % 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 014",
+      "x1-inv": "Ceramic Dagger Visitis + 138.5 % ク リ テ ィ カ ル ダ + 268 % 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 014",
+      "x2": "Ceramic Dagger Visitis + 138.5 ク リ テ ィ カ ル ダ + 268 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 14",
+      "x2-inv": "Ceramic Dagger Visitis + 138.5 ク リ テ ィ カ ル ダ + 268 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 0 14",
+      "x3": "Ceramic Dagger Visitis + 138.5 ク リ テ ィ カ ル ダ + 268 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 014",
+      "x3-inv": "Ceramic Dagger Visitis + 138.5 ク リ テ ィ カ ル ダ + 268 近 接 ダ メ ー ジ -116.5 ク リ テ ィ カ ル 率 ( ヘ ビ ー 攻 撃 は 2 倍 ) MR12 014"
+    }
+  },
+  {
+    "card": 19,
+    "expect": [
+      [
+        "Ammo Maximum",
+        "+129.7"
+      ],
+      [
+        "Damage to Grineer",
+        "x1.63"
+      ],
+      [
+        "Damage to Infested",
+        "x0.72"
+      ]
+    ],
+    "ocr": {
+      "x1": "Bubonico Am icon + 129.7 % 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 、 感 染 体 ダ メ ー ジ : xo. 72 MR8",
+      "x1-inv": "Bubonico Am icon + 129.7 % 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 、 感 染 体 ダ メ ー ジ : xo. 72 MR8",
+      "x2": "Bubonico Am icon + 129.7 、 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 感 染 体 ダ メ ー ジ : x0.7 名 M R 8",
+      "x2-inv": "Bubonico Am icon + 129.7 、 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 感 染 体 ダ メ ー ジ : x0.7 名 M R 8",
+      "x3": "Bubonico Am icon + 129.7 、 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 感 染 体 ダ メ ー ジ : x0.72 , M R 8",
+      "x3-inv": "Bubonico Am icon + 129.7 、 薬 所 持 上 限 対 グ リ ニ ア ダ メ ー ジ : xl. 63 感 染 体 ダ メ ー ジ : x0.72 , M R 8"
+    }
+  },
+  {
+    "card": 20,
+    "expect": [
+      [
+        "Heat",
+        "+120.5"
+      ],
+      [
+        "Fire Rate",
+        "+141.1"
+      ],
+      [
+        "Weapon Recoil",
+        "+50.8"
+      ]
+    ],
+    "ocr": {
+      "x1": "Bubonico Cronipha + 120.5 % 火 炎 + 141.1 % 発 射 速 度 ( 弓 は x2) + 50.8 % リ コ イ ル MR8 01",
+      "x1-inv": "Bubonico Cronipha + 120.5 % 火 炎 + 141.1 % 発 射 速 度 ( 弓 は x2) + 50.8 % リ コ イ ル MR8 01",
+      "x2": "Bubonico Cronipha + 120.5 火 炎 + 141.1 発 射 速 度 ( 弓 は x2) + 50.8 リ コ イ ル MR8 0 1",
+      "x2-inv": "Bubonico Cronipha + 120.5 火 炎 + 141.1 発 射 速 度 ( 弓 は x2) + 50.8 リ コ イ ル MR8 0 1",
+      "x3": "Bubonico Cronipha + 120.5 火 炎 + 141.1 発 射 速 度 ( 弓 は x2) + 50.8 リ コ イ ル MR8 01",
+      "x3-inv": "Bubonico Cronipha + 120.5 火 炎 + 141.1 発 射 速 度 ( 弓 は x2) + 50.8 リ コ イ ル MR8 01"
+    }
+  },
+  {
+    "card": 21,
+    "expect": [
+      [
+        "Cold",
+        "+100.5"
+      ],
+      [
+        "Projectile Speed",
+        "+92.8"
+      ],
+      [
+        "Multishot",
+        "+111.3"
+      ],
+      [
+        "Critical Damage",
+        "-111.5"
+      ]
+    ],
+    "ocr": {
+      "x1": "Torid Sati-geIinak + 100.5 % * 冷 気 + 92.8 % 弾 速 + 111.3 % マ ル チ シ ョ ッ ト -111.5 % ク リ テ ィ カ ル ダ MR9 0149",
+      "x1-inv": "Torid Sati-geIinak + 100.5 % * 冷 気 + 92.8 % 弾 速 + 111.3 % マ ル チ シ ョ ッ ト -111.5 % ク リ テ ィ カ ル ダ MR9 0149",
+      "x2": "Torid Sati-geIinak + 100.5 * 冷 気 + 92.8 弾 速 + 111.3 % マ ル チ シ ョ ッ ト -111.5 ク リ テ ィ カ ル ダ MR9 0149",
+      "x2-inv": "Torid Sati-geIinak + 100.5 * 冷 気 + 92.8 弾 速 + 111.3 % マ ル チ シ ョ ッ ト -111.5 ク リ テ ィ カ ル ダ MR9 0149",
+      "x3": "Torid Sati-geIinak + 100.5 * 冷 気 + 92.8 弾 速 + 111.3 マ ル チ シ ョ ッ ト -111.5 ク リ テ ィ カ ル ダ MR9 0149",
+      "x3-inv": "Torid Sati-geIinak + 100.5 * 冷 気 + 92.8 弾 速 + 111.3 マ ル チ シ ョ ッ ト -111.5 ク リ テ ィ カ ル ダ MR9 0149"
+    }
+  },
+  {
+    "card": 22,
+    "expect": [
+      [
+        "Multishot",
+        "+139.7"
+      ],
+      [
+        "Critical Damage",
+        "+109.5"
+      ],
+      [
+        "Critical Chance",
+        "+177.1"
+      ],
+      [
+        "Slash",
+        "-99.7"
+      ]
+    ],
+    "ocr": {
+      "x1": "OcucorAcri- critacan + 139.7 % マ ル チ シ ョ ッ ト + 109.5 % ク リ テ ィ カ ル ダ + 177.1 % ク リ テ ィ カ ル 率 -99.7 % 切 断 MR12 061",
+      "x1-inv": "OcucorAcri- critacan + 139.7 % マ ル チ シ ョ ッ ト + 109.5 % ク リ テ ィ カ ル ダ + 177.1 % ク リ テ ィ カ ル 率 -99.7 % 切 断 MR12 061",
+      "x2": "OcucorAcri- critacan + 139.7 マ ル チ シ ョ ッ ト + 109.5 % ク リ テ ィ カ ル ダ + 177.1 % ク リ テ ィ カ ル 率 -99.7 % 、 切 断 MR12 0 61",
+      "x2-inv": "OcucorAcri- critacan + 139.7 マ ル チ シ ョ ッ ト + 109.5 % ク リ テ ィ カ ル ダ + 177.1 % ク リ テ ィ カ ル 率 -99.7 % 、 切 断 MR12 061",
+      "x3": "OcucorAcri- critacan + 139.7 マ ル チ シ ョ ッ ト + 109.5 ク リ テ ィ カ ル ダ + 177.1 ク リ テ ィ カ ル 率 -99.7 & 切 断 MR12 0 61",
+      "x3-inv": "OcucorAcri- critacan + 139.7 マ ル チ シ ョ ッ ト + 109.5 ク リ テ ィ カ ル ダ + 177.1 ク リ テ ィ カ ル 率 -99.7 & 切 断 MR12 0 61"
+    }
+  }
+]

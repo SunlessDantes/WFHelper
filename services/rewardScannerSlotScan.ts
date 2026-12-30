@@ -14,6 +14,8 @@ import {
 } from "./rewardScannerMatch";
 import { hasConfidentSlotLayout } from "./rewardScannerSupport";
 import { dumpRewardScanDebug, type ScanDebugSlot } from "./rewardScanDebug";
+import { readJapaneseSlot } from "./rewardScanOcrJa";
+import type { JaRewardEntry } from "./rewardScanTextJa";
 import { withScope } from "./logger";
 import { yieldToEventLoop } from "./rewardScannerUtils";
 import { isKoreanRewardScan, keepsKoreanOcrToken } from "./korean/koLocale";
@@ -299,6 +301,8 @@ async function readSlotTitle(
     ocrTimeoutMs: number;
     runOCRStructuredBuffer: StructuredOcrBufferRunner;
     reader: RewardReader;
+    /** Set while the game runs in Japanese: the rewards under their Japanese names. */
+    japaneseRewards?: readonly JaRewardEntry<SortedItem>[];
     stats?: SlotScanStats;
   },
 ): Promise<SlotRead | null> {
@@ -315,6 +319,31 @@ async function readSlotTitle(
 
   const cropPng: Buffer = crop.toPNG();
   const timeout = Math.max(500, Math.min(options.ocrTimeoutMs, remainingBudgetMs));
+
+  // A Japanese card settles here, hit or miss: the English readers see only its Latin half
+  // ("Yareli Prime") and could wrongly settle on the base blueprint.
+  if (options.japaneseRewards?.length) {
+    const japanese = await readJapaneseSlot(cropPng, options.japaneseRewards, timeout);
+    if (japanese) {
+      if (options.stats) options.stats.ocrReads += japanese.ocrReads;
+      if (!japanese.hit) {
+        log.info(
+          `[RewardScanner] Slot ${displayIndex + 1} Japanese read unresolved: "${japanese.text}" onnx="${japanese.onnxText}"`,
+        );
+      }
+      return {
+        candidates: japanese.hit
+          ? [{ item: japanese.hit.item, confidence: 1, score: 1000, mode: "exact" }]
+          : [],
+        nearMiss: null,
+        stripPng: cropPng,
+        windowsText: japanese.text,
+        onnxText: japanese.onnxText,
+        diverged: !japanese.hit,
+      };
+    }
+  }
+
   const reader = options.reader;
   // The onnx recognizer only knows Latin script.
   const korean = isKoreanRewardScan();
@@ -425,6 +454,7 @@ export async function scanRewardSlotsFallback(
     ocrTimeoutMs: number;
     runOCRStructuredBuffer: StructuredOcrBufferRunner;
     reader?: RewardReader;
+    japaneseRewards?: readonly JaRewardEntry<SortedItem>[];
     warframeUiScale?: number;
     stats?: SlotScanStats;
   },
@@ -458,6 +488,7 @@ export async function scanRewardSlotsFallback(
       ocrTimeoutMs: options.ocrTimeoutMs,
       runOCRStructuredBuffer: options.runOCRStructuredBuffer,
       reader: options.reader || "both",
+      japaneseRewards: options.japaneseRewards,
       stats,
     });
     readCache.set(key, pending);

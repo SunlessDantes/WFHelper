@@ -509,12 +509,18 @@ async function runNativeOcr(
   input: string,
   timeoutMs: number | undefined,
   label: string,
+  preferredLangs: string[] | null = null,
 ): Promise<string> {
   if (typeof input !== "string") {
     throw new TypeError(`${label}: native OCR takes a path, not a buffer`);
   }
   const controller = new AbortController();
-  const started = recognize(input, null, nativeRewardOcrLanguages(recognize), controller.signal);
+  const started = recognize(
+    input,
+    null,
+    preferredLangs ?? nativeRewardOcrLanguages(recognize),
+    controller.signal,
+  );
   _nativeOcrInFlight.add(started);
   const settled = started.finally(() => _nativeOcrInFlight.delete(started));
 
@@ -615,12 +621,17 @@ export async function drainNativeOcr(timeoutMs = 5000): Promise<void> {
 // The addon takes a napi reference for a Uint8Array and drops it inside its
 // libuv-worker task, so `napi_delete_reference` runs off the JS thread and
 // corrupts the reference list. The path overload holds no reference.
-export async function nativeOcrBuffer(imageBuffer: Buffer, timeoutMs?: number): Promise<string> {
+export async function nativeOcrBuffer(
+  imageBuffer: Buffer,
+  timeoutMs?: number,
+  language?: string,
+): Promise<string> {
   if (!_nativeRecognize) throw new Error("Native OCR not available");
   const scratch = acquireScratchPath();
   try {
     await fs.promises.writeFile(scratch, imageBuffer);
-    return await runNativeOcr(_nativeRecognize, scratch, timeoutMs, "nativeOcrBuffer");
+    const langs = language ? [language] : null;
+    return await runNativeOcr(_nativeRecognize, scratch, timeoutMs, "nativeOcrBuffer", langs);
   } finally {
     _scratchAll.add(scratch);
     _scratchFree.push(scratch);

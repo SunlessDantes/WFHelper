@@ -1,6 +1,7 @@
 import type { NativeImage } from "electron";
 
 import { withScope } from "../../services/logger";
+import { getGameLocale } from "../../services/gameLocale";
 import { areOcrDebugDumpsEnabled } from "../../services/rewardScanDebug";
 import type { CaptureResult } from "../../services/screenCapture";
 import {
@@ -17,6 +18,7 @@ import {
   cropRivenStatImage,
   type RivenScanCropRect,
 } from "./rivenScanImage";
+import { recognizeJapaneseRivenStats } from "./rivenScanOcrJa";
 import {
   looksLikeWholeStatLine,
   parseRivenStats,
@@ -153,6 +155,50 @@ export async function recognizeRivenCardStats(
   const cropStart = Date.now();
   const { cardCrop, statCrop } = cropRivenStatImage(image, rect, options.sourceType);
   const cropRefineMs = Date.now() - cropStart;
+
+  // The ONNX recognizer has no kana, so a Japanese card goes to Windows OCR. A
+  // Japanese item-name setting does not prove the game runs in Japanese, so a
+  // read that finds no card falls through to the English path.
+  if (getGameLocale() === "ja") {
+    const japanese = await recognizeJapaneseRivenStats(statCrop);
+    if (options.isStale(options.generation)) {
+      return { text: "", titleText: "", footerText: "", stats: [], lowConfidence: false };
+    }
+    if (
+      japanese &&
+      (japanese.stats.length > 0 || (japanese.japaneseText && japanese.unclaimedValues > 0))
+    ) {
+      // A lost line must not pass as a shorter card: an empty result makes the
+      // caller capture again, which gets past the reveal flash that hides names.
+      const titleSeen = japanese.titleSeen || !options.rollReveal;
+      if (
+        japanese.stats.length === 0 ||
+        japanese.unclaimedValues > 0 ||
+        isIncompleteRivenRead(japanese.stats, false, titleSeen)
+      ) {
+        log.warn(
+          `[RivenScan] Windows OCR (ja) ${label}: incomplete card read ` +
+            `(${japanese.stats.length} stat(s), ${japanese.unclaimedValues} unnamed value(s))`,
+        );
+        dumpScanCrops(label, "failed", cardCrop, statCrop);
+        return {
+          text: japanese.text,
+          titleText: "",
+          footerText: "",
+          stats: [],
+          lowConfidence: false,
+        };
+      }
+      log.info(
+        `[RivenScan] Windows OCR (ja) ${label}: ${japanese.stats.length} stats - ` +
+          japanese.stats.map(formatStatForLog).join(", "),
+      );
+      dumpScanCrops(label, "ok", cardCrop, statCrop);
+      const { text, stats } = japanese;
+      return { text, titleText: "", footerText: "", stats, lowConfidence: false };
+    }
+    log.info(`[RivenScan] ${label}: no Japanese card read, trying the English recognizer`);
+  }
 
   if (!rivenOcrOnnxAvailable()) {
     log.warn("[RivenScan] ONNX models not found - riven OCR unavailable.");

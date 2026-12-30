@@ -138,7 +138,7 @@ function buildStatRow(stat) {
 
   const nameEl = document.createElement("span");
   nameEl.className = "stat-name";
-  nameEl.textContent = stat.name;
+  nameEl.textContent = displayStatName(stat.name);
 
   row.appendChild(valueEl);
   row.appendChild(nameEl);
@@ -362,8 +362,14 @@ var STAT_ABBREVIATIONS = {
   "fire rate": "FireRate",
 };
 
+function displayStatName(name) {
+  return window.overlayI18n.statName(name) || name;
+}
+
 /** Abbreviate long stat names for compact chip display. */
 function abbreviateStat(name) {
+  const localized = window.overlayI18n.statName(name);
+  if (localized) return localized;
   return STAT_ABBREVIATIONS[name.toLowerCase()] || name;
 }
 
