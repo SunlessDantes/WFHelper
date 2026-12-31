@@ -60,7 +60,7 @@ function setOverlayInteractiveMode(interactive) {
   if (!closeButton) return;
   closeButton.classList.toggle("is-hidden", !overlayInteractiveMode);
   if (!overlayInteractiveMode) {
-    document.documentElement.classList.remove("is-overlay-dragging");
+    document.documentElement.classList.remove("is-overlay-dragging", "is-overlay-edge");
   }
 }
 
@@ -1088,8 +1088,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   window.installOverlayDrag({
     isInteractive: () => overlayInteractiveMode && !rewardLayoutEditor?.isEditing(),
-    moveBy: (dx, dy) => {
-      window.overlay.moveBy(dx, dy);
+    moveBy: (dx, dy, edge) => {
+      window.overlay.moveBy(dx, dy, edge);
       markOverlayMoved();
     },
   });

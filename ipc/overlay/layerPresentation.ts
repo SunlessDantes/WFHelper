@@ -199,6 +199,8 @@ export function createLayerPresentation(options: LayerPresentationOptions) {
 
   /** A press the old surface never saw released must not ride into the next. */
   function dropSurface(): void {
+    // Without it the page still thinks the pointer is there when it is shown again.
+    forwardEvent({ kind: "leave", x: 0, y: 0, button: 0, pressed: false, deltaX: 0, deltaY: 0 });
     heldButtons.clear();
     surface?.destroy();
     surface = null;

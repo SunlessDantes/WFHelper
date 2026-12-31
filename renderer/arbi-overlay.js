@@ -159,7 +159,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.installOverlayDrag({
     isInteractive: () => !preview,
-    moveBy: (dx, dy) => window.arbiSummary.moveBy(dx, dy),
+    moveBy: (dx, dy, edge) => window.arbiSummary.moveBy(dx, dy, edge),
   });
 
   window.arbiSummary.onData(onSummaryData);

@@ -157,17 +157,69 @@ export function moveWindowBy(win: MovableWindow, dx: number, dy: number): void {
   win.setPosition(x + dx, y + dy, false);
 }
 
-const layerMovers = new Map<number, (dx: number, dy: number) => void>();
+// Chromium rounds X11 bounds outward on every read and every write, so at a fractional
+// display scale writing back what getBounds returned grows the window each time.
+const askedBounds = new WeakMap<object, AreaRect>();
+const ROUNDING_SLACK = { position: 2, size: 4 };
 
-/** A layer surface has no window position to write, so its controller re-anchors instead. */
+/** What the window was last asked to be, wherever it still is that give or take rounding. */
+function intendedBounds(win: { getBounds(): AreaRect }): AreaRect {
+  const now = win.getBounds();
+  const asked = askedBounds.get(win);
+  if (!asked) return now;
+  const near = (key: keyof AreaRect, slack: number) => Math.abs(now[key] - asked[key]) <= slack;
+  const placed = near("x", ROUNDING_SLACK.position) && near("y", ROUNDING_SLACK.position);
+  const sized = near("width", ROUNDING_SLACK.size) && near("height", ROUNDING_SLACK.size);
+  return {
+    ...now,
+    ...(placed ? { x: asked.x, y: asked.y } : {}),
+    ...(sized ? { width: asked.width, height: asked.height } : {}),
+  };
+}
+
+/** `edge` names the dragged sides, e.g. "se"; without one the whole rect moves. */
+function draggedBounds(from: AreaRect, dx: number, dy: number, edge: string): AreaRect {
+  if (!edge) return { ...from, x: from.x + dx, y: from.y + dy };
+  return {
+    x: from.x + (edge.includes("w") ? dx : 0),
+    y: from.y + (edge.includes("n") ? dy : 0),
+    width: from.width + (edge.includes("e") ? dx : edge.includes("w") ? -dx : 0),
+    height: from.height + (edge.includes("s") ? dy : edge.includes("n") ? -dy : 0),
+  };
+}
+
+const NO_LIMIT = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
+/** Stops the dragged sides at the minimum size and at `limit`; the others stay put. */
+function limitEdges(
+  rect: AreaRect,
+  edge: string,
+  min: { width: number; height: number },
+  limit = NO_LIMIT,
+): AreaRect {
+  let { x: left, y: top } = rect;
+  let right = left + rect.width;
+  let bottom = top + rect.height;
+  if (edge.includes("w")) left = Math.min(right - min.width, Math.max(left, limit.left));
+  if (edge.includes("n")) top = Math.min(bottom - min.height, Math.max(top, limit.top));
+  if (edge.includes("e")) right = Math.max(left + min.width, Math.min(right, limit.right));
+  if (edge.includes("s")) bottom = Math.max(top + min.height, Math.min(bottom, limit.bottom));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+type OverlayMover = (dx: number, dy: number, edge: string) => void;
+const overlayMovers = new Map<number, OverlayMover>();
+
+/** On Linux the controller moves and resizes; Windows resizes at the frame itself. */
 export function moveOverlayWindowBy(
   win: MovableWindow & { webContents?: { id: number } },
   dx: number,
   dy: number,
+  edge = "",
 ): void {
-  const mover = win.webContents ? layerMovers.get(win.webContents.id) : undefined;
+  const mover = win.webContents ? overlayMovers.get(win.webContents.id) : undefined;
   if (mover) {
-    mover(dx, dy);
+    mover(dx, dy, edge);
     return;
   }
   moveWindowBy(win, dx, dy);
@@ -240,6 +292,8 @@ export function createOverlayWindowsController(options: OverlayWindowsController
   let overlayAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
   let overlayAutoHideAt = 0;
   let suppressMoveSave = false;
+  // Where an edge drag has pulled the overlay before limits, so it keeps to the pointer.
+  let pulledBounds: AreaRect | null = null;
   // Windows delivers resize events after setBounds returns, so a timer-based suppression
   // races them.
   let selfRequestedSizes: Array<{ width: number; height: number }> = [];
@@ -440,17 +494,48 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     };
   }
 
-  function moveLayerOverlayBy(dx: number, dy: number): void {
+  function dragOverlayBy(dx: number, dy: number, edge: string): void {
+    // A zero delta is the press that starts an edge drag.
+    if (!dx && !dy) {
+      pulledBounds = null;
+      return;
+    }
+    const min = { width: resizeMinWidth, height: resizeMinHeight };
+    if (!isLayerMode()) {
+      // A plain Wayland window cannot move itself, so its left and top edges cannot follow.
+      if (isNativeWayland() && /[nw]/.test(edge)) return;
+      const overlayWindow = readOverlayWindow();
+      if (!overlayWindow || overlayWindow.isDestroyed()) return;
+      const from = (edge && pulledBounds) || intendedBounds(overlayWindow);
+      pulledBounds = draggedBounds(from, dx, dy, edge);
+      placeWindow(overlayWindow, limitEdges(pulledBounds, edge, min));
+      return;
+    }
     if (!windowStateKey || !onWindowBoundsChanged) return;
     const bounds = getOverlayBoundsForActiveDisplay(lastOverlayAnchorMeta);
+    const zoom = bounds.zoomFactor;
     const display = displayMatchingBounds(bounds) || getDisplayForOverlay(lastOverlayAnchorMeta);
+    const area = display.workArea;
+    pulledBounds = draggedBounds((edge && pulledBounds) || bounds, dx, dy, edge);
+    const next = limitEdges(pulledBounds, edge, min, {
+      left: area.x + OVERLAY_AREA_MARGIN.x,
+      top: area.y + OVERLAY_AREA_MARGIN.top,
+      right: area.x + area.width - OVERLAY_AREA_MARGIN.x,
+      bottom: area.y + area.height - OVERLAY_AREA_MARGIN.bottom,
+    });
     const displayId = display ? String(display.id) : null;
     onWindowBoundsChanged(windowStateKey, {
-      x: bounds.x + dx,
-      y: bounds.y + dy,
+      x: next.x,
+      y: next.y,
       ...(displayId ? { displayId } : {}),
+      ...(edge ? { width: next.width / zoom, height: next.height / zoom } : {}),
     });
     layer?.applyGeometry();
+  }
+
+  function placeWindow(overlayWindow: import("electron").BrowserWindow, rect: AreaRect): void {
+    if (platform === "linux") askedBounds.set(overlayWindow, rect);
+    overlayWindow.setBounds(rect, false);
   }
 
   function setSelfRequestedBounds(
@@ -458,7 +543,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     rect: { x: number; y: number; width: number; height: number },
   ): void {
     selfRequestedSizes = [{ width: rect.width, height: rect.height }];
-    overlayWindow.setBounds(rect, false);
+    placeWindow(overlayWindow, rect);
     // Windows grants a frame up to 16x8 smaller than the one asked for.
     const granted = overlayWindow.getBounds();
     selfRequestedSizes.push({ width: granted.width, height: granted.height });
@@ -545,7 +630,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     if (!windowStateKey || !onWindowBoundsChanged) return;
     if (suppressMoveSave || overlayWindow.isDestroyed()) return;
     if (!readInteractiveMode() && !persistBoundsWhenPassive) return;
-    const bounds = overlayWindow.getBounds();
+    const bounds = intendedBounds(overlayWindow);
     const display = displayMatchingBounds(bounds);
     const displayId = display ? String(display.id) : null;
     const zoom = saveSize ? overlayWindow.webContents.getZoomFactor() : 1;
@@ -598,7 +683,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     overlayWindow.on("resize", () => {
       if (nativeResizeInProgress || suppressMoveSave || overlayWindow.isDestroyed()) return;
       if (!readInteractiveMode() && !persistBoundsWhenPassive) return;
-      if (isSelfRequestedSize(overlayWindow.getBounds())) return;
+      if (isSelfRequestedSize(intendedBounds(overlayWindow))) return;
       selfRequestedSizes = [];
       if (resizeSaveTimer) clearTimeout(resizeSaveTimer);
       resizeSaveTimer = setTimeout(() => {
@@ -677,7 +762,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     if (!staleWindow || staleWindow.isDestroyed()) return;
 
     const replay = [...lastOverlayEvents];
-    const bounds = staleWindow.getBounds();
+    const bounds = intendedBounds(staleWindow);
     const autoHideWasPending = overlayAutoHideTimer !== null;
     log.warn(`[OverlayWindow] rebuilding ${windowLabel} for interactive mode`);
     staleWindow.destroy();
@@ -825,7 +910,10 @@ export function createOverlayWindowsController(options: OverlayWindowsController
       frame: false,
       alwaysOnTop: true,
       skipTaskbar: true,
-      resizable: true,
+      // KWin refuses to resize a toolbar or unfocusable window, and on X11 a resizable
+      // one still keeps border presses from the page, whose own edge drag does work.
+      // On Wayland false would pin the size a layer surface has to change.
+      resizable: platform !== "linux" || isNativeWayland(),
       focusable: false,
       hasShadow,
       webPreferences: {
@@ -845,10 +933,10 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     layer?.hide();
     layer = nextLayer;
     layer?.attach(createdWindow, initialBounds.width, initialBounds.height);
-    if (nextLayer) {
+    if (platform === "linux") {
       const senderId = createdWindow.webContents.id;
-      layerMovers.set(senderId, moveLayerOverlayBy);
-      createdWindow.once("closed", () => layerMovers.delete(senderId));
+      overlayMovers.set(senderId, dragOverlayBy);
+      createdWindow.on("closed", () => overlayMovers.delete(senderId));
     }
 
     rendererReady = false;

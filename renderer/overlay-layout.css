@@ -54,3 +54,13 @@
 .scan-spinner[data-reward-field] {
   transform-origin: center;
 }
+
+/* A Wayland layer surface always shows the arrow cursor, so the frame lights up too. */
+.is-overlay-edge::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+}

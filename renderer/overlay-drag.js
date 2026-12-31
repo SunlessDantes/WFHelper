@@ -1,4 +1,8 @@
 (function () {
+  const EDGE_PX = 8;
+  // Windows resizes overlays at the frame; Linux compositors refuse to.
+  const resizesHere = navigator.userAgent.includes("Linux");
+
   window.installOverlayDrag = function installOverlayDrag(options) {
     let dragging = false;
     let dragButton = -1;
@@ -7,9 +11,22 @@
     let pendingDx = 0;
     let pendingDy = 0;
     let flushScheduled = false;
+    let resizeEdge = "";
 
     function isInteractive() {
       return !!options.isInteractive();
+    }
+
+    function edgeAt({ clientX: x, clientY: y }) {
+      if (!resizesHere || !isInteractive()) return "";
+      const vertical = y < EDGE_PX ? "n" : y >= window.innerHeight - EDGE_PX ? "s" : "";
+      const horizontal = x < EDGE_PX ? "w" : x >= window.innerWidth - EDGE_PX ? "e" : "";
+      return vertical + horizontal;
+    }
+
+    function showEdge(edge) {
+      document.documentElement.style.cursor = edge && `${edge}-resize`;
+      document.documentElement.classList.toggle("is-overlay-edge", !!edge);
     }
 
     // one move per frame; per-mousemove moves outpace the OS and rubber-band
@@ -20,7 +37,7 @@
       const dy = pendingDy;
       pendingDx = 0;
       pendingDy = 0;
-      options.moveBy(dx, dy);
+      options.moveBy(dx, dy, resizeEdge);
     }
 
     function stopDragging() {
@@ -70,15 +87,20 @@
         return;
       }
       event.preventDefault();
+      resizeEdge = event.button === 0 ? edgeAt(event) : "";
       dragging = true;
       dragButton = event.button;
       lastScreenX = event.screenX;
       lastScreenY = event.screenY;
-      document.documentElement.classList.add("is-overlay-dragging");
+      if (resizeEdge) options.moveBy(0, 0, resizeEdge);
+      else document.documentElement.classList.add("is-overlay-dragging");
     });
 
     document.addEventListener("mousemove", (event) => {
-      if (!dragging) return;
+      if (!dragging) {
+        showEdge(edgeAt(event));
+        return;
+      }
       const buttonMask = dragButton === 0 ? 1 : 2;
       if (!isInteractive() || (event.buttons & buttonMask) === 0) {
         stopDragging();
@@ -97,6 +119,10 @@
 
     document.addEventListener("mouseup", (event) => {
       if (event.button === dragButton) stopDragging();
+    });
+
+    document.documentElement.addEventListener("mouseleave", () => {
+      if (!dragging) showEdge("");
     });
 
     window.addEventListener("blur", stopDragging);

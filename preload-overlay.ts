@@ -34,7 +34,8 @@ contextBridge.exposeInMainWorld("overlay", {
   getThemeVars: () => ipcRenderer.invoke(OVERLAY_GET_THEME_VARS),
   getMessages: () => ipcRenderer.invoke(OVERLAY_GET_MESSAGES),
   getDragHint: () => ipcRenderer.invoke(OVERLAY_GET_DRAG_HINT),
-  moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  moveBy: (dx: number, dy: number, edge?: string) =>
+    ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy, edge }),
   ready: () => ipcRenderer.send(OVERLAY_READY),
   reportContentHeight: (height: number) => ipcRenderer.send(RELIC_REWARD_CONTENT_HEIGHT, height),
   reportPresentation: (presentation: RewardPresentation) =>

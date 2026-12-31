@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld("arbiSummary", {
   ready: () => ipcRenderer.send(ARBI_SUMMARY_READY),
   close: () => ipcRenderer.send(ARBI_SUMMARY_CLOSE),
   openDetails: (runId: string) => ipcRenderer.send(ARBI_SUMMARY_OPEN_DETAILS, runId),
-  moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  moveBy: (dx: number, dy: number, edge?: string) =>
+    ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy, edge }),
   getThemeVars: () => ipcRenderer.invoke(OVERLAY_GET_THEME_VARS),
   getMessages: () => ipcRenderer.invoke(OVERLAY_GET_MESSAGES),
   onData: (cb: (payload: unknown) => void) =>

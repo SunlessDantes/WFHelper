@@ -46,7 +46,8 @@ contextBridge.exposeInMainWorld("rivenOverlay", {
   openAuction: (auctionId: string) => ipcRenderer.send(RIVEN_OPEN_AUCTION, auctionId),
   setSimilarAuctions: (shown: boolean) => ipcRenderer.invoke(RIVEN_SET_SIMILAR_AUCTIONS, shown),
   requestRescan: () => ipcRenderer.send(RIVEN_RESCAN_REQUEST),
-  moveBy: (dx: number, dy: number) => ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy }),
+  moveBy: (dx: number, dy: number, edge?: string) =>
+    ipcRenderer.send(OVERLAY_DRAG_MOVE, { dx, dy, edge }),
   ready: () => ipcRenderer.send(OVERLAY_READY),
   getDragHint: () => ipcRenderer.invoke(OVERLAY_GET_DRAG_HINT),
   onSessionStart: (cb: (weapon: string, kuvaPerRoll: number) => void) =>

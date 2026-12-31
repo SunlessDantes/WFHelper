@@ -374,9 +374,10 @@ function moveInteractiveOverlayWindow(sender: WebContents, rawDelta: unknown): v
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   // Deltas arrive batched per animation frame, so a fast flick can be large.
   if (Math.abs(dx) > 1000 || Math.abs(dy) > 1000) return;
-  if (dx === 0 && dy === 0) return;
+  const edge = /^[ns]?[ew]?$/.exec(String(delta.edge))?.[0] ?? "";
+  if (dx === 0 && dy === 0 && !edge) return;
 
-  moveOverlayWindowBy(win, dx, dy);
+  moveOverlayWindowBy(win, dx, dy, edge);
 }
 
 function register(): void {
