@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 import type { RivenStat, RollPanelResult } from "./rivenScan";
+import { withLocalizedRivenStats } from "../../services/rivenNames";
 import {
   RIVEN_SESSION_START,
   RIVEN_INITIAL_STATS,
@@ -68,7 +69,7 @@ export function startSession(wins: WindowRef[], weapon: string, kuvaPerRoll: num
 }
 
 export function onInitialStats(wins: WindowRef[], stats: RivenStat[], lowConfidence = false): void {
-  sendToWindows(wins, RIVEN_INITIAL_STATS, stats, lowConfidence);
+  sendToWindows(wins, RIVEN_INITIAL_STATS, withLocalizedRivenStats(stats), lowConfidence);
 }
 
 export function onRollConfirmed(wins: WindowRef[]): void {
@@ -85,8 +86,8 @@ export function onRollResult(wins: WindowRef[], panels: RollPanelResult): void {
   sendToWindows(wins, RIVEN_ROLL_RESULT, {
     rollCount: sessionState.rollCount,
     totalKuvaSpent: sessionState.totalKuvaSpent,
-    left: panels.left,
-    right: panels.right,
+    left: withLocalizedRivenStats(panels.left),
+    right: withLocalizedRivenStats(panels.right),
   });
 }
 

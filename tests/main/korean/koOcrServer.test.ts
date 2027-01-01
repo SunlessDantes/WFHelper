@@ -69,6 +69,10 @@ describe("PowerShell OCR server language", () => {
     expect(await requestWithLocale("ko")).toMatchObject({ lang: "ko" });
   });
 
+  it("asks for Turkish on a Turkish client", async () => {
+    expect(await requestWithLocale("tr")).toMatchObject({ lang: "tr" });
+  });
+
   it("leaves the language out on an English client", async () => {
     expect(await requestWithLocale("en")).not.toHaveProperty("lang");
   });

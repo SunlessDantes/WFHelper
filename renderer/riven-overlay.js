@@ -138,7 +138,7 @@ function buildStatRow(stat) {
 
   const nameEl = document.createElement("span");
   nameEl.className = "stat-name";
-  nameEl.textContent = stat.name;
+  nameEl.textContent = stat.displayName || stat.name;
 
   row.appendChild(valueEl);
   row.appendChild(nameEl);
@@ -295,7 +295,7 @@ function onGradingRoll(payload) {
   applyGradingToStats(side);
 }
 
-function fillBestRow(row, names, side, labelKey) {
+function fillBestRow(row, names, side, labelKey, labels) {
   if (!Array.isArray(names) || names.length === 0) return;
 
   const label = document.createElement("span");
@@ -308,7 +308,7 @@ function fillBestRow(row, names, side, labelKey) {
     chip.className = "best-chip";
     chip.setAttribute("data-stat", name.toLowerCase());
     chip.setAttribute("data-side", side);
-    chip.textContent = abbreviateStat(name);
+    chip.textContent = (labels && labels[name]) || abbreviateStat(name);
     row.appendChild(chip);
   }
 }
@@ -328,8 +328,8 @@ function renderBestAttributes(attrs) {
 
   posRow.innerHTML = "";
   negRow.innerHTML = "";
-  fillBestRow(posRow, attrs.positives, "pos", "overlay.riven.bestPositives");
-  fillBestRow(negRow, attrs.negatives, "neg", "overlay.riven.bestNegatives");
+  fillBestRow(posRow, attrs.positives, "pos", "overlay.riven.bestPositives", attrs.labels);
+  fillBestRow(negRow, attrs.negatives, "neg", "overlay.riven.bestNegatives", attrs.labels);
 
   wrapper.classList.remove("is-hidden");
   refreshBestAttributeHighlights();
@@ -570,7 +570,7 @@ function renderSimilarListings(listings) {
         statValue.textContent = formatRivenListingStatValue(s);
         const statName = document.createElement("span");
         statName.className = "listing-stat-name";
-        statName.textContent = abbreviateStat(s.name);
+        statName.textContent = s.displayName || abbreviateStat(s.name);
         line.append(statValue, statName);
         if (s.grade && s.grade !== "?") {
           const statGrade = document.createElement("span");

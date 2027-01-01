@@ -30,7 +30,12 @@ describe("one-shot PowerShell OCR language", () => {
     expect((await oneShotArgs("ko")).slice(-3)).toEqual(["crop.png", "-Lang", "ko"]);
   });
 
+  it("passes -Lang tr on a Turkish client", async () => {
+    expect((await oneShotArgs("tr")).slice(-3)).toEqual(["crop.png", "-Lang", "tr"]);
+  });
+
   it("keeps the script's English default otherwise", async () => {
     expect(await oneShotArgs("en")).not.toContain("-Lang");
+    expect(await oneShotArgs("es")).not.toContain("-Lang");
   });
 });

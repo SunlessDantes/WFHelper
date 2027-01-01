@@ -222,11 +222,13 @@ describe("resolvePetTrait", () => {
       hex: "#868f8c",
     });
     expect(resolvePetTrait("base", ASH_GREY, "de", translate)?.label).toBe("Ash-Grau");
+    expect(resolvePetTrait("base", ASH_GREY, "tr", translate)?.label).toBe("Ash Grisi");
     expect(resolvePetTrait("secondary", ALAD_BLUE, "en", translate)).toEqual({
       label: "Alad Blue",
       hex: "#486a89",
     });
     expect(resolvePetTrait("secondary", ALAD_BLUE, "de", translate)?.label).toBe("Alad-Blau");
+    expect(resolvePetTrait("secondary", ALAD_BLUE, "tr", translate)?.label).toBe("Alad Mavisi");
   });
 
   it("names a fur pattern but leaves it without a swatch", () => {
@@ -234,6 +236,9 @@ describe("resolvePetTrait", () => {
       label: "Striped Fur Pattern",
       hex: null,
     });
+    expect(resolvePetTrait("pattern", KUBROW_PATTERN_A, "tr", translate)?.label).toBe(
+      "Çizgili Kürk Deseni",
+    );
     expect(resolvePetTrait("pattern", DEIMOS_PATTERN, "en", translate)?.label).toBe(
       "Deimos Vulpaphyla Pattern",
     );
